@@ -1,12 +1,13 @@
 "use client";
 import { Zap, Clock, Calendar } from "lucide-react";
 import type { TimeFilter as TimeFilterType } from "@/types";
+import { useLanguage } from "@/components/language-provider";
 
-const FILTERS: { id: TimeFilterType; label: string; icon: React.ReactNode }[] = [
-  { id: "all", label: "All Time", icon: <Clock size={12} /> },
-  { id: "last-hour", label: "Last Hour", icon: <Zap size={12} /> },
-  { id: "today", label: "Today", icon: <Calendar size={12} /> },
-  { id: "last-3-days", label: "Last 3 Days", icon: <Calendar size={12} /> },
+const FILTERS: { id: TimeFilterType; labelKey: string; icon: React.ReactNode }[] = [
+  { id: "all", labelKey: "timeFilters.all", icon: <Clock size={12} /> },
+  { id: "last-hour", labelKey: "timeFilters.lastHour", icon: <Zap size={12} /> },
+  { id: "today", labelKey: "timeFilters.today", icon: <Calendar size={12} /> },
+  { id: "last-3-days", labelKey: "timeFilters.last3Days", icon: <Calendar size={12} /> },
 ];
 
 export default function TimeFilter({
@@ -16,6 +17,8 @@ export default function TimeFilter({
   active: TimeFilterType;
   onSelect: (f: TimeFilterType) => void;
 }) {
+  const { t } = useLanguage();
+
   return (
     <div className="notranslate flex items-center gap-1" translate="no">
       {FILTERS.map((f) => (
@@ -30,7 +33,7 @@ export default function TimeFilter({
           }}
         >
           {f.icon}
-          {f.label}
+          {t(f.labelKey)}
         </button>
       ))}
     </div>

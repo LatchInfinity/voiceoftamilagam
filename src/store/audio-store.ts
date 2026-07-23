@@ -29,6 +29,8 @@ export interface AudioStoreState {
   audioNotice: string | null;
   requestedSeek: number | null;
   replayNonce: number;
+  previewMode: boolean;
+  previewDuration: number;
 }
 
 export interface SetTrackOptions {
@@ -60,6 +62,7 @@ interface AudioStoreActions {
   setSpeed: (speed: number) => void;
   setVoice: (voice: string) => void;
   setVoiceGender: (gender: VoiceGender) => void;
+  setPreviewMode: (mode: boolean, duration?: number) => void;
 }
 
 const initialState: AudioStoreState = {
@@ -87,6 +90,8 @@ const initialState: AudioStoreState = {
   audioNotice: null,
   requestedSeek: null,
   replayNonce: 0,
+  previewMode: false,
+  previewDuration: 30,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -272,4 +277,6 @@ export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set,
     voice: "",
     ...(state.currentTrack ? applyTrack(state.currentTrack, state) : {}),
   }),
+
+  setPreviewMode: (mode, duration = 30) => set({ previewMode: mode, previewDuration: duration }),
 }));

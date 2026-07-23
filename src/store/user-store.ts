@@ -2,9 +2,61 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import type { UserProfile, StreakData, RewardData, DailyTask } from "@/types";
+import { getStoredLanguage, isLanguageCode, type LanguageCode } from "@/lib/i18n";
 
 function generateId(): string {
   return `u-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+type StoredUserProfile = Omit<UserProfile, "passwordHash"> & {
+  password?: string;
+  passwordHash?: string;
+};
+
+function hashLocalPassword(password: string, salt: string): string {
+  let hashA = 0x811c9dc5;
+  let hashB = 0x01000193;
+  const value = `${salt}:${password}`;
+
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    hashA = Math.imul(hashA ^ code, 0x01000193);
+    hashB = Math.imul(hashB + code, 0x85ebca6b) ^ (hashA >>> 7);
+  }
+
+  return `local-v1:${salt}:${(hashA >>> 0).toString(16).padStart(8, "0")}${(hashB >>> 0).toString(16).padStart(8, "0")}`;
+}
+
+function passwordSalt(user: Pick<UserProfile, "id" | "email">): string {
+  return `${user.id}:${user.email.toLowerCase()}`;
+}
+
+function passwordHashFor(user: Pick<UserProfile, "id" | "email">, password: string): string {
+  return hashLocalPassword(password, passwordSalt(user));
+}
+
+function syncUsersToServer(users: UserProfile[]) {
+  try {
+    const payload = users.map((u) => ({
+      id: u.id,
+      username: u.username,
+      email: u.email,
+      passwordHash: u.passwordHash,
+      profileImage: u.profileImage,
+      language: u.language,
+      points: u.rewards?.points || 0,
+      level: u.rewards?.level || 1,
+      readingStreak: u.streak?.readingStreak || 0,
+      listeningStreak: u.streak?.listeningStreak || 0,
+      lastActiveAt: new Date().toISOString(),
+      createdAt: new Date(u.createdAt).toISOString(),
+    }));
+    fetch("/api/admin/users", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "sync", params: { users: payload } }),
+    }).catch(() => {});
+  } catch {}
 }
 
 function createDefaultStreak(): StreakData {
@@ -94,8 +146,8 @@ function updateStreak(lastDate: string | null, currentStreak: number, bestStreak
 }
 
 interface PersistedUserState {
-  currentUser?: UserProfile | null;
-  users?: UserProfile[];
+  currentUser?: StoredUserProfile | null;
+  users?: StoredUserProfile[];
   isAuthenticated?: boolean;
 }
 
@@ -103,19 +155,25 @@ function asPersistedUserState(value: unknown): PersistedUserState {
   return value && typeof value === "object" ? value as PersistedUserState : {};
 }
 
-function normalizeUserProfile(user: UserProfile): UserProfile {
+function normalizeUserProfile(user: StoredUserProfile): UserProfile {
+  const { password, ...safeUser } = user;
+  const passwordHash = safeUser.passwordHash || (password ? passwordHashFor(safeUser, password) : "");
+
   return {
-    ...user,
+    ...safeUser,
+    passwordHash,
+    language: isLanguageCode(safeUser.language) ? safeUser.language : getStoredLanguage(),
     streak: user.streak || createDefaultStreak(),
     rewards: user.rewards || createDefaultRewards(),
   };
 }
 
-function resetUserDailyTasks(user: UserProfile, today: string): UserProfile {
+function resetUserDailyTasks(user: StoredUserProfile, today: string): UserProfile {
+  const normalized = normalizeUserProfile(user);
   return {
-    ...normalizeUserProfile(user),
+    ...normalized,
     rewards: {
-      ...(user.rewards || createDefaultRewards()),
+      ...(normalized.rewards || createDefaultRewards()),
       dailyTasks: getDailyTaskPool(),
       lastDailyReset: today,
       dailyCompletionBonusClaimed: false,
@@ -145,6 +203,7 @@ interface UserState {
   changePassword: (currentPassword: string, newPassword: string) => { success: boolean; error?: string };
   updateProfileImage: (url: string) => void;
   removeProfileImage: () => void;
+  setLanguagePreference: (language: LanguageCode) => void;
 }
 
 export const useUserStore = create<UserState>()(
@@ -168,23 +227,28 @@ export const useUserStore = create<UserState>()(
         if (data.password.length < 8) {
           return { success: false, error: "Password must be at least 8 characters" };
         }
-        if (users.some((u) => u.email.toLowerCase() === emailTrimmed)) {
+        const normalizedUsers = users.map(normalizeUserProfile);
+        if (normalizedUsers.some((u) => u.email.toLowerCase() === emailTrimmed)) {
           return { success: false, error: "Email already registered" };
         }
 
-        const newUser: UserProfile = {
+        const newUserBase = {
           id: generateId(),
           username: trimmed,
           email: emailTrimmed,
-          password: data.password,
           profileImage: data.profileImage || "",
+          language: getStoredLanguage(),
           createdAt: Date.now(),
           streak: createDefaultStreak(),
           rewards: createDefaultRewards(),
         };
+        const newUser: UserProfile = {
+          ...newUserBase,
+          passwordHash: passwordHashFor(newUserBase, data.password),
+        };
 
         set({
-          users: [...users, newUser],
+          users: [...normalizedUsers, newUser],
           currentUser: newUser,
           isAuthenticated: true,
         });
@@ -193,27 +257,38 @@ export const useUserStore = create<UserState>()(
           localStorage.setItem("kural-current-user", JSON.stringify(newUser));
         } catch {}
 
+        syncUsersToServer([...normalizedUsers, newUser]);
+
         return { success: true };
       },
 
       login: (email, password) => {
         const { users } = get();
         const emailTrimmed = email.trim().toLowerCase();
-        const user = users.find((u) => u.email.toLowerCase() === emailTrimmed);
+        const normalizedUsers = users.map(normalizeUserProfile);
+        const user = normalizedUsers.find((u) => u.email.toLowerCase() === emailTrimmed);
 
         if (!user) {
           return { success: false, error: "No account found with this email" };
         }
-        if (user.password !== password) {
+        if (user.passwordHash !== passwordHashFor(user, password)) {
           return { success: false, error: "Incorrect password" };
         }
 
-        const safe = { ...user, streak: user.streak || createDefaultStreak(), rewards: { ...(user.rewards || createDefaultRewards()), dailyTasks: getDailyTaskPool() } };
-        set({ currentUser: safe, isAuthenticated: true });
+        const safe = {
+          ...user,
+          language: isLanguageCode(user.language) ? user.language : getStoredLanguage(),
+          streak: user.streak || createDefaultStreak(),
+          rewards: { ...(user.rewards || createDefaultRewards()), dailyTasks: getDailyTaskPool() },
+        };
+        const updatedUsers = normalizedUsers.map((u) => (u.id === safe.id ? safe : u));
+        set({ currentUser: safe, users: updatedUsers, isAuthenticated: true });
 
         try {
           localStorage.setItem("kural-current-user", JSON.stringify(safe));
         } catch {}
+
+        syncUsersToServer(updatedUsers);
 
         return { success: true };
       },
@@ -303,13 +378,15 @@ export const useUserStore = create<UserState>()(
           ...currentUser,
           rewards: { ...rewards, points: newPoints, level: getReaderLevel(newPoints) },
         };
+        const updatedUsers = users.map((u) => (u.id === currentUser.id ? updatedUser : u));
         set({
           currentUser: updatedUser,
-          users: users.map((u) => (u.id === currentUser.id ? updatedUser : u)),
+          users: updatedUsers,
         });
         try {
           localStorage.setItem("kural-current-user", JSON.stringify(updatedUser));
         } catch {}
+        syncUsersToServer(updatedUsers);
       },
 
       getReaderLevel,
@@ -390,15 +467,18 @@ export const useUserStore = create<UserState>()(
       changePassword: (currentPassword, newPassword) => {
         const { currentUser, users } = get();
         if (!currentUser) return { success: false, error: "Not logged in" };
-        if (currentUser.password !== currentPassword) return { success: false, error: "Current password is incorrect" };
-        const updatedUser: UserProfile = { ...currentUser, password: newPassword };
+        const normalizedUser = normalizeUserProfile(currentUser);
+        if (normalizedUser.passwordHash !== passwordHashFor(normalizedUser, currentPassword)) return { success: false, error: "Current password is incorrect" };
+        const updatedUser: UserProfile = { ...normalizedUser, passwordHash: passwordHashFor(normalizedUser, newPassword) };
+        const updatedUsers = users.map(normalizeUserProfile).map((u) => (u.id === normalizedUser.id ? updatedUser : u));
         set({
           currentUser: updatedUser,
-          users: users.map((u) => (u.id === currentUser.id ? updatedUser : u)),
+          users: updatedUsers,
         });
         try {
           localStorage.setItem("kural-current-user", JSON.stringify(updatedUser));
         } catch {}
+        syncUsersToServer(updatedUsers);
         return { success: true };
       },
 
@@ -427,60 +507,49 @@ export const useUserStore = create<UserState>()(
           localStorage.setItem("kural-current-user", JSON.stringify(updatedUser));
         } catch {}
       },
+
+      setLanguagePreference: (language) => {
+        const { currentUser, users } = get();
+        if (!currentUser || currentUser.language === language) return;
+        const updatedUser: UserProfile = { ...currentUser, language };
+        const updatedUsers = users.map((u) => (u.id === currentUser.id ? { ...u, language } : u));
+        set({
+          currentUser: updatedUser,
+          users: updatedUsers,
+        });
+        try {
+          localStorage.setItem("kural-current-user", JSON.stringify(updatedUser));
+        } catch {}
+        syncUsersToServer(updatedUsers);
+      },
     }),
     {
       name: "kural-user-storage",
-      version: 5,
+      version: 6,
       partialize: (state) => ({
-        currentUser: state.currentUser,
-        users: state.users,
+        currentUser: state.currentUser ? normalizeUserProfile(state.currentUser) : null,
+        users: state.users.map(normalizeUserProfile),
         isAuthenticated: state.isAuthenticated,
       }),
       migrate: (persistedState: unknown, version: number) => {
         const persisted = asPersistedUserState(persistedState);
-        if (version < 2) {
-          const users = (persisted.users || []).map(normalizeUserProfile);
-          const current = persisted.currentUser;
-          const currentUser = current ? normalizeUserProfile(current) : null;
-          return {
-            ...persisted,
-            users,
-            currentUser,
-          };
-        }
-        if (version < 3) {
-          const users = (persisted.users || []).map(normalizeUserProfile);
-          const current = persisted.currentUser;
-          const currentUser = current ? normalizeUserProfile(current) : null;
-          return {
-            ...persisted,
-            users,
-            currentUser,
-          };
-        }
-        if (version < 4) {
-          const today = new Date().toISOString().split("T")[0];
-          const users = (persisted.users || []).map((user) => resetUserDailyTasks(user, today));
-          const current = persisted.currentUser;
-          const currentUser = current ? resetUserDailyTasks(current, today) : null;
-          return {
-            ...persisted,
-            users,  
-            currentUser,
-          };
-        }
+        const users = (persisted.users || []).map(normalizeUserProfile);
+        const currentUser = persisted.currentUser ? normalizeUserProfile(persisted.currentUser) : null;
+        const normalized: PersistedUserState = {
+          ...persisted,
+          users,
+          currentUser,
+        };
+
         if (version < 5) {
           const today = new Date().toISOString().split("T")[0];
-          const users = (persisted.users || []).map((user) => resetUserDailyTasks(user, today));
-          const current = persisted.currentUser;
-          const currentUser = current ? resetUserDailyTasks(current, today) : null;
           return {
-            ...persisted,
-            users,
-            currentUser,
+            ...normalized,
+            users: users.map((user) => resetUserDailyTasks(user, today)),
+            currentUser: currentUser ? resetUserDailyTasks(currentUser, today) : null,
           };
         }
-        return persisted;
+        return normalized;
       },
     }
   )
@@ -490,7 +559,7 @@ export function bootstrapAuth(): UserProfile | null {
   try {
     const raw = localStorage.getItem("kural-current-user");
     if (raw) {
-      const user = JSON.parse(raw) as UserProfile;
+      const user = normalizeUserProfile(JSON.parse(raw) as StoredUserProfile);
       const rewards = user.rewards || createDefaultRewards();
       const today = new Date().toISOString().split("T")[0];
       const freshTasks = getDailyTaskPool();

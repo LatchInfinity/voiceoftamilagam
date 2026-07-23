@@ -7,6 +7,7 @@ export interface NewsTextInput {
   summary?: string;
   tamilSummary?: string;
   englishSummary?: string;
+  englishContent?: string;
   content?: string;
   category?: string;
 }
@@ -17,8 +18,8 @@ const AUDIO_WORD_LIMITS = {
   max: 90,
 };
 const AUDIO_ENDINGS: Record<NewsTextLanguage, string> = {
-  ta: "மேலும் விவரங்களுக்கு கீழே உள்ள இணைப்பை கிளிக் செய்யவும்.",
-  en: "For more details, click the link below.",
+  ta: "கீழே உள்ள இணைப்பை கிளிக் செய்யவும்.",
+  en: "Click on the link below.",
 };
 
 const BOILERPLATE_MARKERS: RegExp[] = [
@@ -579,7 +580,7 @@ export function getArticleHeadlineText(item: NewsTextInput, language: NewsTextLa
 
 export function getArticleContentText(item: NewsTextInput, language: NewsTextLanguage, maxLength = 5000): string {
   if (language === "en") {
-    return cleanNewsText(buildEnglishSummary(item), { maxLength: Math.min(maxLength, 1200) });
+    return cleanNewsText(item.englishContent || buildEnglishSummary(item), { maxLength: Math.min(maxLength, 1200) });
   }
 
   return buildNewsContent(item.summary || item.tamilSummary, item.content, item.headline || item.title || "", maxLength);

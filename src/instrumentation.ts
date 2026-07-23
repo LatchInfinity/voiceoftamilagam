@@ -11,11 +11,9 @@ export function register() {
 
   if (process.env.NEXT_RUNTIME === "nodejs") {
     try {
-      // Keep this as a runtime guarded require. Next compiles instrumentation for
-      // multiple runtimes, and a static import/dynamic import can still trace the
-      // native SQLite dependency into a non-Node bundle.
-      const { scheduleStartupRssAutoSync } = require("./lib/rss/auto-sync") as typeof import("./lib/rss/auto-sync");
-      scheduleStartupRssAutoSync();
+      void import("./lib/rss/auto-sync").then(({ scheduleStartupRssAutoSync }) => {
+        scheduleStartupRssAutoSync();
+      });
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err || "Unknown error");
       console.error(`[RSS AUTO SYNC] status=error error=${message}`);

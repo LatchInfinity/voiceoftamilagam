@@ -13,6 +13,8 @@ import CommentsSection from "@/components/comments-section";
 import { useAudioStore } from "@/store/audio-store";
 import { useAppStore } from "@/store/app-store";
 import { useUserStore } from "@/store/user-store";
+import { useLanguage } from "@/components/language-provider";
+import { knownMessageKey } from "@/lib/i18n";
 import type { ReactionType } from "@/types";
 
 const SPEEDS = [0.85, 1, 1.25, 1.3];
@@ -25,26 +27,6 @@ function formatTime(seconds: number): string {
   return `${min}:${sec.toString().padStart(2, "0")}`;
 }
 
-function formatDate(dateStr?: string): string {
-  if (!dateStr) return "";
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-  } catch {
-    return dateStr;
-  }
-}
-
-function formatTimeStr(dateStr?: string): string {
-  if (!dateStr) return "";
-  try {
-    const d = new Date(dateStr);
-    return d.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return "";
-  }
-}
-
 function focusableElements(root: HTMLElement): HTMLElement[] {
   return Array.from(
     root.querySelectorAll<HTMLElement>(
@@ -53,11 +35,11 @@ function focusableElements(root: HTMLElement): HTMLElement[] {
   ).filter((node) => !node.hasAttribute("disabled") && node.offsetParent !== null);
 }
 
-const REACTION_CONFIG: { type: ReactionType; icon: React.ReactNode; color: string; label: string }[] = [
-  { type: "love", icon: <Heart size={14} />, color: "#e11d48", label: "Love" },
-  { type: "trending", icon: <Flame size={14} />, color: "#0f766e", label: "Trending" },
-  { type: "celebrate", icon: <Star size={14} />, color: "#d97706", label: "Celebrate" },
-  { type: "helpful", icon: <ThumbsUp size={14} />, color: "#64748b", label: "Helpful" },
+const REACTION_CONFIG: { type: ReactionType; icon: React.ReactNode; color: string }[] = [
+  { type: "love", icon: <Heart size={14} />, color: "#e11d48" },
+  { type: "trending", icon: <Flame size={14} />, color: "#0f766e" },
+  { type: "celebrate", icon: <Star size={14} />, color: "#d97706" },
+  { type: "helpful", icon: <ThumbsUp size={14} />, color: "#64748b" },
 ];
 
 export default function AudioPlayerPopup() {
@@ -88,6 +70,8 @@ export default function AudioPlayerPopup() {
   const seek = useAudioStore((s) => s.seek);
   const setLanguage = useAudioStore((s) => s.setLanguage);
   const setSpeed = useAudioStore((s) => s.setSpeed);
+  const { t, category: translateCategory, date, time, setLanguage: setAppLanguage } = useLanguage();
+  const localizedError = error ? t(knownMessageKey(error) || error) : "";
 
   const articleReactions = useAppStore((s) => s.articleReactions);
   const setReaction = useAppStore((s) => s.setReaction);
@@ -199,9 +183,9 @@ export default function AudioPlayerPopup() {
     } else {
       try {
         await navigator.clipboard.writeText(url);
-        addToast("Link copied \u2713");
+        addToast(t("toasts.linkCopied"));
       } catch {
-        addToast("Could not copy link", "error");
+        addToast(t("toasts.copyFailed"), "error");
       }
     }
   };
@@ -210,10 +194,10 @@ export default function AudioPlayerPopup() {
     if (!articleId) return;
     if (isSaved) {
       unsaveArticle(articleId);
-      addToast("Article removed from saved");
+      addToast(t("toasts.articleRemoved"));
     } else {
       saveArticle(articleId);
-      addToast("Article saved \u2713");
+      addToast(t("toasts.articleSaved"));
       updateDailyTask("save-articles", 1);
     }
   };
@@ -229,7 +213,7 @@ export default function AudioPlayerPopup() {
         onClick={prev}
         disabled={currentIndex <= 0}
         className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30"
-        aria-label="Previous article"
+        aria-label={t("common.previousArticle")}
       >
         <SkipBack size={16} />
       </button>
@@ -237,7 +221,7 @@ export default function AudioPlayerPopup() {
         type="button"
         onClick={replay}
         className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75 transition-colors hover:bg-white/10 hover:text-white"
-        aria-label="Replay audio"
+        aria-label={t("common.replayAudio")}
       >
         <RotateCcw size={16} />
       </button>
@@ -245,7 +229,7 @@ export default function AudioPlayerPopup() {
         type="button"
         onClick={toggle}
         className="grid h-14 w-14 place-items-center rounded-full bg-teal-400 text-slate-950 shadow-xl shadow-teal-500/25 transition-transform hover:scale-105"
-        aria-label={isPlaying ? "Pause audio" : "Play audio"}
+        aria-label={isPlaying ? t("common.paused") : t("common.play")}
       >
         {isPlaying ? <Pause size={22} fill="currentColor" /> : <Play size={22} fill="currentColor" />}
       </button>
@@ -254,7 +238,7 @@ export default function AudioPlayerPopup() {
         onClick={next}
         disabled={currentIndex >= queue.length - 1}
         className="grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-30"
-        aria-label="Next article"
+        aria-label={t("common.nextArticle")}
       >
         <SkipForward size={16} />
       </button>
@@ -279,19 +263,19 @@ export default function AudioPlayerPopup() {
                   type="button"
                   onClick={close}
                   className="grid h-10 w-10 place-items-center rounded-full border border-[var(--mobile-border)] bg-white text-[var(--mobile-ink)]"
-                  aria-label="Close player"
+                  aria-label={t("common.close")}
                 >
                   <ArrowLeft size={18} />
                 </button>
                 <div className="min-w-0 flex-1 text-center">
-                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--mobile-red)]">Now playing</p>
-                  <p className="truncate text-xs font-black text-[var(--mobile-muted)]">Kural Audio</p>
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-[var(--mobile-red)]">{t("common.nowPlaying")}</p>
+                  <p className="truncate text-xs font-black text-[var(--mobile-muted)]">{t("mobile.kuralAudio")}</p>
                 </div>
                 <button
                   type="button"
                   onClick={handleShare}
                   className="grid h-10 w-10 place-items-center rounded-full border border-[var(--mobile-border)] bg-white text-[var(--mobile-ink)]"
-                  aria-label="Share"
+                  aria-label={t("common.share")}
                 >
                   <Share2 size={17} />
                 </button>
@@ -313,7 +297,7 @@ export default function AudioPlayerPopup() {
                 <section className="text-center">
                   {track.category && (
                     <span className="inline-flex rounded-full bg-[var(--mobile-soft)] px-3 py-1 text-[10px] font-black uppercase tracking-[0.1em] text-[var(--mobile-red)]">
-                      {track.category.replace("தமிழ்நாடு ", "")}
+                      {translateCategory(track.category)}
                     </span>
                   )}
                   <h1 className="mt-3 text-2xl font-black leading-tight tracking-tight text-[var(--mobile-ink)]">{title}</h1>
@@ -329,7 +313,7 @@ export default function AudioPlayerPopup() {
                     value={Math.min(currentTime, duration || currentTime)}
                     onChange={(event) => seek(Number(event.currentTarget.value))}
                     className="w-full accent-[var(--mobile-red)]"
-                    aria-label="Seek audio"
+                    aria-label={t("common.seekAudio")}
                   />
                   <div className="mt-2 flex items-center justify-between text-[11px] font-bold tabular-nums text-[var(--mobile-muted)]">
                     <span>{formatTime(currentTime)}</span>
@@ -355,7 +339,7 @@ export default function AudioPlayerPopup() {
                       type="button"
                       onClick={toggle}
                       className="grid h-16 w-16 place-items-center rounded-full bg-[var(--mobile-red)] text-white shadow-xl shadow-red-900/20"
-                      aria-label={isPlaying ? "Pause audio" : "Play audio"}
+                      aria-label={isPlaying ? t("common.pauseAudio") : t("common.playAudio")}
                     >
                       {isPlaying ? <Pause size={26} fill="currentColor" /> : <Play size={26} fill="currentColor" />}
                     </button>
@@ -394,7 +378,7 @@ export default function AudioPlayerPopup() {
 
                   {(error || audioNotice || isLoading) && (
                     <p className={`mt-3 text-center text-xs font-semibold ${error ? "text-red-700" : "text-[var(--mobile-muted)]"}`}>
-                      {error || audioNotice || "Preparing audio"}
+                      {localizedError || audioNotice || t("common.preparingAudio")}
                     </p>
                   )}
                 </section>
@@ -406,7 +390,7 @@ export default function AudioPlayerPopup() {
                     className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-[var(--mobile-border)] bg-white text-xs font-black text-[var(--mobile-ink)] shadow-sm"
                   >
                     <Share2 size={15} />
-                    Share
+                    {t("common.share")}
                   </button>
                   {sourceUrlDisplay ? (
                     <a
@@ -416,7 +400,7 @@ export default function AudioPlayerPopup() {
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--mobile-ink)] px-3 text-center text-xs font-black text-white shadow-sm"
                     >
                       <ExternalLink size={15} />
-                      Open full article
+                      {t("common.openFullArticle")}
                     </a>
                   ) : (
                     <button
@@ -428,13 +412,13 @@ export default function AudioPlayerPopup() {
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-[var(--mobile-ink)] px-3 text-center text-xs font-black text-white shadow-sm"
                     >
                       <ExternalLink size={15} />
-                      Open full article
+                      {t("common.openFullArticle")}
                     </button>
                   )}
                 </div>
 
                 <section id="mobile-player-article" className="rounded-lg border border-[var(--mobile-border)] bg-white p-4 shadow-sm">
-                  <h2 className="text-xs font-black uppercase tracking-[0.14em] text-[var(--mobile-red)]">Full article</h2>
+                  <h2 className="text-xs font-black uppercase tracking-[0.14em] text-[var(--mobile-red)]">{t("common.fullArticle")}</h2>
                   <p
                     className="mt-3 whitespace-pre-wrap text-sm leading-7 text-[var(--mobile-muted)]"
                     style={
@@ -456,7 +440,7 @@ export default function AudioPlayerPopup() {
                       onClick={() => setArticleExpanded(!articleExpanded)}
                       className="mt-3 text-xs font-black text-[var(--mobile-red)]"
                     >
-                      {articleExpanded ? "Show Less" : "Show More"}
+                      {articleExpanded ? t("common.showLess") : t("common.showMore")}
                     </button>
                   )}
                 </section>
@@ -478,7 +462,7 @@ export default function AudioPlayerPopup() {
               ref={dialogRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Audio player"
+              aria-label={t("audio.audioNews")}
               tabIndex={-1}
               className="mx-auto flex h-full max-w-7xl flex-col outline-none"
               initial={{ y: 24, opacity: 0 }}
@@ -492,12 +476,12 @@ export default function AudioPlayerPopup() {
                     type="button"
                     onClick={close}
                     className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-colors"
-                    aria-label="Close player"
+                    aria-label={t("common.close")}
                   >
                     <ArrowLeft size={16} />
                   </button>
                   <div className="min-w-0">
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">Kural audio</p>
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-white/45">{t("mobile.kuralAudio")}</p>
                     <h2 className="truncate text-sm font-bold sm:text-base">{title}</h2>
                   </div>
                 </div>
@@ -505,7 +489,7 @@ export default function AudioPlayerPopup() {
                   type="button"
                   onClick={close}
                   className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10 text-white/70 hover:text-white hover:bg-white/15 transition-colors"
-                  aria-label="Close player"
+                  aria-label={t("common.close")}
                 >
                   <X size={16} />
                 </button>
@@ -525,7 +509,7 @@ export default function AudioPlayerPopup() {
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/60">
                       {track.category && (
                         <span className="inline-flex items-center rounded-full bg-teal-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-teal-300">
-                          {track.category.replace("தமிழ்நாடு ", "")}
+                          {translateCategory(track.category)}
                         </span>
                       )}
                       {track.source && (
@@ -536,9 +520,9 @@ export default function AudioPlayerPopup() {
                           <span className="hidden sm:inline text-white/30">·</span>
                           <span className="flex items-center gap-1">
                             <Clock size={10} />
-                            {formatDate(track.publishedAt)}
+                            {date(track.publishedAt, { day: "numeric", month: "short", year: "numeric" })}
                           </span>
-                          <span>{formatTimeStr(track.publishedAt)}</span>
+                          <span>{time(track.publishedAt)}</span>
                         </>
                       )}
                     </div>
@@ -568,7 +552,7 @@ export default function AudioPlayerPopup() {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs text-white/60 hover:text-white hover:bg-white/10 transition-colors"
                       >
                         <Share2 size={12} />
-                        Share
+                        {t("common.share")}
                       </button>
                       <button
                         onClick={handleSaveClick}
@@ -579,7 +563,7 @@ export default function AudioPlayerPopup() {
                         }}
                       >
                         {isSaved ? <BookmarkCheck size={12} /> : <Bookmark size={12} />}
-                        {isSaved ? "Saved" : "Save"}
+                        {isSaved ? t("common.saved") : t("common.save")}
                       </button>
                       {sourceUrlDisplay && (
                         <>
@@ -591,7 +575,7 @@ export default function AudioPlayerPopup() {
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs text-white/60 hover:text-teal-300 hover:bg-teal-500/10 transition-colors"
                           >
                             <ExternalLink size={12} />
-                            Source
+                            {t("common.source")}
                           </a>
                         </>
                       )}
@@ -611,7 +595,7 @@ export default function AudioPlayerPopup() {
                     <div className="rounded-2xl border border-teal-300/15 bg-gradient-to-br from-slate-900/95 via-slate-900/85 to-teal-950/35 p-4 shadow-2xl shadow-black/20">
                       <div className="mb-3 flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-[10px] uppercase tracking-[0.18em] text-teal-200/55">Now playing</p>
+                          <p className="text-[10px] uppercase tracking-[0.18em] text-teal-200/55">{t("common.nowPlaying")}</p>
                           <p className="mt-0.5 truncate text-sm font-semibold text-white/90">{title}</p>
                         </div>
                         <button
@@ -619,7 +603,7 @@ export default function AudioPlayerPopup() {
                           onClick={close}
                           className="shrink-0 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/65 transition-colors hover:bg-white/10 hover:text-white"
                         >
-                          Hide Player
+                          {t("common.hidePlayer")}
                         </button>
                       </div>
 
@@ -632,7 +616,7 @@ export default function AudioPlayerPopup() {
                           value={Math.min(currentTime, duration || currentTime)}
                           onChange={(event) => seek(Number(event.currentTarget.value))}
                           className="w-full accent-teal-400"
-                          aria-label="Seek audio"
+                          aria-label={t("common.seekAudio")}
                         />
                         <div className="mt-2 flex items-center justify-between text-xs tabular-nums text-white/55">
                           <span>{formatTime(currentTime)}</span>
@@ -648,7 +632,11 @@ export default function AudioPlayerPopup() {
                       <div className="mt-4 flex flex-wrap items-center justify-center gap-2 text-xs">
                         <button
                           type="button"
-                          onClick={() => setLanguage(language === "ta" ? "en" : "ta")}
+                          onClick={() => {
+                            const next = language === "ta" ? "en" : "ta";
+                            setAppLanguage(next);
+                            setLanguage(next);
+                          }}
                           className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-white/80 transition-colors hover:bg-white/10"
                         >
                           <Languages size={13} />
@@ -679,13 +667,13 @@ export default function AudioPlayerPopup() {
                             className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white/65 transition-colors hover:bg-teal-500/10 hover:text-teal-300"
                           >
                             <ExternalLink size={13} />
-                            <span className="truncate">{track.source || "Original source"}</span>
+                            <span className="truncate">{track.source || t("common.originalSource")}</span>
                           </a>
                         </div>
                       )}
                       {(error || audioNotice) && (
                         <p className={`mt-3 text-center text-xs ${error ? "text-rose-200" : "text-white/45"}`}>
-                          {error || audioNotice}
+                          {localizedError || audioNotice}
                         </p>
                       )}
                     </div>
@@ -694,7 +682,7 @@ export default function AudioPlayerPopup() {
                       <div
                         className={`p-4 ${articleExpanded ? "max-h-[45vh] overflow-y-auto" : ""}`}
                       >
-                        <h3 className="text-xs font-semibold text-white/75 mb-2">Full article</h3>
+                        <h3 className="text-xs font-semibold text-white/75 mb-2">{t("common.fullArticle")}</h3>
                         <p
                           className="whitespace-pre-wrap text-sm leading-7 text-white/62"
                           style={
@@ -716,7 +704,7 @@ export default function AudioPlayerPopup() {
                           onClick={() => setArticleExpanded(!articleExpanded)}
                           className="w-full px-4 py-2.5 text-xs font-semibold text-teal-300 border-t border-white/10 hover:bg-white/5 transition-colors text-center"
                         >
-                          {articleExpanded ? "Show Less" : "Show More"}
+                          {articleExpanded ? t("common.showLess") : t("common.showMore")}
                         </button>
                       )}
                     </div>

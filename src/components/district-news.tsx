@@ -4,6 +4,7 @@ import { MapPin, ChevronDown } from "lucide-react";
 import NewsCard, { type NewsCardLanguage } from "@/components/news-card";
 import type { NewsItem } from "@/types";
 import { NEWS_PER_CATEGORY } from "@/lib/news-config";
+import { useLanguage } from "@/components/language-provider";
 
 const DISTRICT_LIST = [
   "Chennai", "Coimbatore", "Madurai", "Trichy", "Salem", "Erode",
@@ -29,15 +30,16 @@ export default function DistrictNews({
   const [articles, setArticles] = useState<NewsItem[]>([]);
   const [selectedDistrict, setSelectedDistrict] = useState<string>(DISTRICT_LIST[0]);
   const [open, setOpen] = useState(false);
+  const { t } = useLanguage();
 
   useEffect(() => {
-    fetch(`/api/news?district=${encodeURIComponent(selectedDistrict)}&limit=${NEWS_PER_CATEGORY}&retention=active`)
+    fetch(`/api/news?district=${encodeURIComponent(selectedDistrict)}&limit=${NEWS_PER_CATEGORY}&retention=active&lang=${language}`)
       .then((r) => r.json())
       .then((data) => {
         if (data.articles) setArticles(data.articles);
       })
       .catch(() => {});
-  }, [selectedDistrict]);
+  }, [language, selectedDistrict]);
 
   const districtArticles = useMemo(() => {
     const grouped: Record<string, NewsItem[]> = {};
@@ -53,7 +55,7 @@ export default function DistrictNews({
     <section className="mb-8">
       <div className="flex items-center gap-2 mb-4">
         <MapPin size={16} style={{ color: "var(--color-accent)" }} />
-        <h2 className="text-sm font-bold tracking-tight text-foreground">Tamil Nadu District News</h2>
+        <h2 className="text-sm font-bold tracking-tight text-foreground">{t("home.tamilNaduDistrictNews")}</h2>
         <div className="h-[1px] flex-1" style={{ background: "linear-gradient(90deg, var(--color-accent)30, transparent)" }} />
       </div>
 
@@ -100,7 +102,9 @@ export default function DistrictNews({
           ))}
         </div>
       ) : (
-        <p className="text-[11px] text-foreground-secondary/40 py-4">No news for {selectedDistrict} district yet</p>
+        <p className="text-[11px] text-foreground-secondary/40 py-4">
+          {t("home.noDistrictNews", { district: selectedDistrict })}
+        </p>
       )}
     </section>
   );

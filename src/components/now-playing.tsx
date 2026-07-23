@@ -5,6 +5,7 @@ import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import SafeImage from "@/components/safe-image";
 import { getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { useLanguage } from "@/components/language-provider";
 
 export default function NowPlaying() {
   const isNewspaperAudioMode = useAppStore((s) => s.isNewspaperAudioMode);
@@ -16,6 +17,7 @@ export default function NowPlaying() {
   const playAudio = useAudioStore((s) => s.play);
   const nextAudio = useAudioStore((s) => s.next);
   const prevAudio = useAudioStore((s) => s.prev);
+  const { t } = useLanguage();
 
   const isActive = (isPlaying || isLoading || Boolean(currentItem)) && !isNewspaperAudioMode && activeNav !== "audio-news";
 
@@ -45,30 +47,34 @@ export default function NowPlaying() {
               {currentItem.title}
             </p>
             <p className="text-[8px] text-foreground-secondary/60 mt-0.5">
-              {isLoading ? "Loading..." : isPlaying ? "Now Playing" : "Paused"}
+              {isLoading ? t("common.loading") : isPlaying ? t("common.nowPlaying") : t("common.paused")}
             </p>
           </div>
 
           <div className="flex items-center gap-0.5">
             <button onClick={(e) => { e.stopPropagation(); prevAudio(); }}
-              className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer">
+              className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer"
+              aria-label={t("common.previousArticle")}>
               <SkipBack size={12} />
             </button>
 
             {isPlaying ? (
               <button onClick={(e) => { e.stopPropagation(); pauseAudio(); }}
-                className="p-1.5 rounded-sm bg-accent text-white hover:bg-accent-soft transition-colors cursor-pointer">
+                className="p-1.5 rounded-sm bg-accent text-white hover:bg-accent-soft transition-colors cursor-pointer"
+                aria-label={t("common.pauseAudio")}>
                 <Pause size={12} fill="white" />
               </button>
             ) : (
               <button onClick={(e) => { e.stopPropagation(); playAudio(); }}
-                className="p-1.5 rounded-sm bg-accent text-white hover:bg-accent-soft transition-colors cursor-pointer">
+                className="p-1.5 rounded-sm bg-accent text-white hover:bg-accent-soft transition-colors cursor-pointer"
+                aria-label={t("common.playAudio")}>
                 <Play size={12} fill="white" />
               </button>
             )}
 
             <button onClick={(e) => { e.stopPropagation(); nextAudio(); }}
-              className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer">
+              className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer"
+              aria-label={t("common.nextArticle")}>
               <SkipForward size={12} />
             </button>
           </div>

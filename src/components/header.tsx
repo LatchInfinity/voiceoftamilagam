@@ -1,30 +1,29 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Newspaper, Headphones, Bookmark, Menu, X, Sun, Moon, Flame, Radio } from "lucide-react";
+import { Newspaper, Headphones, Bookmark, Menu, X, Sun, Moon, Radio } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
-import { useUserStore } from "@/store/user-store";
 import { useNewsStore } from "@/store/news-store";
+import { useLanguage } from "@/components/language-provider";
+import LanguageSwitcher from "@/components/language-switcher";
 import ProfileMenu from "@/components/auth/profile-menu";
 
 const navItems = [
-  { id: "home", label: "Home", labelTa: "முகப்பு" },
-  { id: "newspaper-view", icon: Newspaper, label: "Newspaper", labelTa: "செய்தித்தாள்" },
-  { id: "audio-news", icon: Headphones, label: "Audio News", labelTa: "ஆடியோ" },
-  { id: "saved", icon: Bookmark, label: "Saved", labelTa: "சேமித்தவை" },
+  { id: "home", labelKey: "nav.home" },
+  { id: "newspaper-view", icon: Newspaper, labelKey: "nav.newspaper" },
+  { id: "audio-news", icon: Headphones, labelKey: "nav.audioNews" },
+  { id: "saved", icon: Bookmark, labelKey: "nav.saved" },
 ];
 
 export default function Header() {
   const { activeNav, setActiveNav, theme, toggleTheme } = useAppStore();
   const setCategoryFilter = useNewsStore((s) => s.setCategoryFilter);
-  const streaks = useUserStore((s) => s.getStreaks)();
+  const { t, language } = useLanguage();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
-
-  const showStreak = streaks.listeningStreak > 0;
 
   return (
     <header className={`notranslate ${activeNav === "newspaper-view" ? "" : "sticky top-0 z-[60]"}`} translate="no">
@@ -54,31 +53,26 @@ export default function Header() {
                 }}
               >
                 {Icon && <Icon size={13} />}
-                <span>{item.label}</span>
+                <span>{t(item.labelKey)}</span>
               </button>
             );
           })}
         </nav>
 
         <div className="flex items-center gap-1">
-          {showStreak && (
-            <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-md bg-accent/5 border border-accent/10">
-              <Flame size={11} style={{ color: "var(--color-breaking)" }} />
-              <span className="text-[9px] font-bold text-foreground-secondary/80">{streaks.listeningStreak}</span>
-            </div>
-          )}
+          <LanguageSwitcher compact />
           <ProfileMenu />
           <button
             onClick={toggleTheme}
             className="p-2 rounded-md text-foreground-secondary hover:text-foreground hover:bg-surface-highlight transition-colors"
-            aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+            aria-label={theme === "light" ? t("common.switchToDark") : t("common.switchToLight")}
           >
             {theme === "light" ? <Moon size={14} /> : <Sun size={14} />}
           </button>
           <button
             onClick={() => setMobileOpen(!mobileOpen)}
             className="md:hidden p-2 rounded-md text-foreground-secondary hover:text-foreground hover:bg-surface-highlight transition-colors"
-            aria-label="Menu"
+            aria-label={t("common.menu")}
           >
             {mobileOpen ? <X size={16} /> : <Menu size={16} />}
           </button>
@@ -101,8 +95,10 @@ export default function Header() {
                 }}
               >
                 {Icon && <Icon size={15} />}
-                <span>{item.label}</span>
-                <span className="text-foreground-secondary/40 text-xs ml-auto">{item.labelTa}</span>
+                <span>{t(item.labelKey)}</span>
+                <span className="text-foreground-secondary/40 text-xs ml-auto">
+                  {language === "ta" ? t("language.english") : t("language.tamil")}
+                </span>
               </button>
             );
           })}

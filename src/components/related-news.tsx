@@ -8,14 +8,16 @@ import { getCategoryFallbackImageUrl } from "@/lib/category-images";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText, getCategoryDisplayText, type NewsTextLanguage } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 
 export default function RelatedNewsPanel({ currentId, category, language }: { currentId: string; category?: string; language?: NewsTextLanguage }) {
   const articles = useNewsStore((s) => s.articles);
   const playNews = useAppStore((s) => s.playNews);
   const audioLanguage = useAudioStore((s) => s.language);
+  const { t, category: translateCategory, language: appLanguage } = useLanguage();
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
   const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
-  const displayLanguage = language || audioLanguage;
+  const displayLanguage = language || audioLanguage || appLanguage;
 
   const related = articles
     .filter((n) => n.id !== currentId && (!category || n.category === category))
@@ -48,7 +50,7 @@ export default function RelatedNewsPanel({ currentId, category, language }: { cu
 
   return (
     <div className="flex flex-col h-full">
-      <p className="notranslate text-xs font-semibold text-foreground-secondary uppercase tracking-[1px] mb-3" translate="no">Related News</p>
+      <p className="notranslate text-xs font-semibold text-foreground-secondary uppercase tracking-[1px] mb-3" translate="no">{t("common.relatedNews")}</p>
       <div className="flex-1 overflow-y-auto space-y-2 min-h-0">
         {related.map((n) => (
           <button
@@ -66,7 +68,7 @@ export default function RelatedNewsPanel({ currentId, category, language }: { cu
               <div className="notranslate flex items-center gap-2 mt-0.5" translate="no">
                 <span className="text-[9px] text-foreground-secondary/50">{n.source}</span>
                 {n.category && (
-                  <span className="text-[8px] px-1 py-0.5 bg-accent/10 text-accent rounded-sm font-medium">{getCategoryDisplayText(n.category, displayLanguage)}</span>
+                  <span className="text-[8px] px-1 py-0.5 bg-accent/10 text-accent rounded-sm font-medium">{translateCategory(n.category) || getCategoryDisplayText(n.category, displayLanguage)}</span>
                 )}
               </div>
             </div>

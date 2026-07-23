@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bookmark, Share2, BookmarkCheck, Clock, ExternalLink, Play, Languages } from "lucide-react";
 import NewsImageSection from "@/components/news-image-section";
 import type { NewsItem } from "@/types";
@@ -9,21 +9,8 @@ import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { useNewsStore } from "@/store/news-store";
 import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText, getCategoryDisplayText } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 import { resolveNewsAnimationScene } from "@/lib/news-animation";
-
-function timeAgo(dateStr: string): string {
-  try {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return "Just now";
-    if (mins < 60) return `${mins}m ago`;
-    const hrs = Math.floor(mins / 60);
-    if (hrs < 24) return `${hrs}h ago`;
-    return `${Math.floor(hrs / 24)}d ago`;
-  } catch {
-    return dateStr;
-  }
-}
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -72,12 +59,16 @@ export default function NewsCard({
   const addToast = useAppStore((s) => s.addToast);
   const trackReading = useUserStore((s) => s.trackReading);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
+  const { language: appLanguage, setLanguage: setAppLanguage, t, category: translateCategory, relativeTime } = useLanguage();
 
   const isCurrentlyPlaying = audioArticleId === item.id && (audioIsPlaying || Boolean(audioCurrentTrack));
   const isSaved = savedArticles.includes(item.id);
-  const textLanguage = renderLanguage || language;
+  const effectiveLanguage = renderLanguage ?? appLanguage ?? language;
+  const textLanguage = effectiveLanguage;
   const displayHeadline = getArticleHeadlineText(item, textLanguage);
   const displaySummary = getArticleDisplayText(item, textLanguage);
+  const [transitioningLanguage, setTransitioningLanguage] = useState(false);
+  const previousTextLanguage = useRef(textLanguage);
   const [savedAnimation, setSavedAnimation] = useState({
     id: item.id,
     scene: item.animationScene || "",
@@ -109,6 +100,14 @@ export default function NewsCard({
     item.retention,
     item.isBreaking,
   ]);
+
+  useEffect(() => {
+    if (previousTextLanguage.current === textLanguage) return;
+    previousTextLanguage.current = textLanguage;
+    setTransitioningLanguage(true);
+    const timeout = window.setTimeout(() => setTransitioningLanguage(false), 180);
+    return () => window.clearTimeout(timeout);
+  }, [textLanguage]);
 
   useEffect(() => {
     if (!animatedThumbnail || cachedAnimationScene || item.animationScene) return;
@@ -179,13 +178,13 @@ export default function NewsCard({
     e.stopPropagation();
     if (isSaved) {
       unsaveArticle(item.id);
-      addToast("Article removed from saved");
+      addToast(t("toasts.articleRemoved"));
       return;
     }
     saveArticle(item.id);
-    addToast("Article saved ✓");
+    addToast(t("toasts.articleSaved"));
     updateDailyTask("save-articles", 1);
-  }, [isSaved, item.id, unsaveArticle, addToast, saveArticle, updateDailyTask]);
+  }, [isSaved, item.id, unsaveArticle, addToast, saveArticle, updateDailyTask, t]);
 
   const handleShare = useCallback(async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -201,25 +200,26 @@ export default function NewsCard({
     }
     try {
       await navigator.clipboard.writeText(url);
-      addToast("Link copied ✓");
+      addToast(t("toasts.linkCopied"));
     } catch {
-      addToast("Could not copy link", "error");
+      addToast(t("toasts.copyFailed"), "error");
     }
-  }, [item.sourceUrl, displayHeadline, displaySummary, updateDailyTask, addToast]);
+  }, [item.sourceUrl, displayHeadline, displaySummary, updateDailyTask, addToast, t]);
 
   const handleLanguageToggle = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    const next = language === "ta" ? "en" : "ta";
+    const next = effectiveLanguage === "ta" ? "en" : "ta";
     onLanguageChange?.(next);
+    setAppLanguage(next);
     setAudioLanguage(next);
-  }, [language, onLanguageChange, setAudioLanguage]);
+  }, [effectiveLanguage, onLanguageChange, setAppLanguage, setAudioLanguage]);
 
-  const ago = useMemo(() => timeAgo(item.publishedAt), [item.publishedAt]);
-  const categoryLabel = getCategoryDisplayText(item.category, textLanguage);
-  const languageLabel = language === "ta" ? "Switch voice to English" : "Switch voice to Tamil";
+  const ago = useMemo(() => relativeTime(item.publishedAt, true), [item.publishedAt, relativeTime]);
+  const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, textLanguage);
+  const languageLabel = effectiveLanguage === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
 
   return (
-    <article className="kural-news-card group rounded-[22px] overflow-hidden transition-all duration-200 ease-out bg-surface border border-border">
+    <article className="kural-news-card group overflow-hidden rounded-lg border border-border bg-surface transition-all duration-200 ease-out">
       <div className="relative">
         <NewsImageSection
           category={item.category}
@@ -251,7 +251,8 @@ export default function NewsCard({
         </div>
 
         <h3
-          className="text-[15px] font-extrabold leading-snug text-foreground group-hover:text-accent transition-colors"
+          key={`headline-${item.id}-${textLanguage}`}
+          className={`text-[15px] font-extrabold leading-snug text-foreground group-hover:text-accent transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
           style={{
             display: "-webkit-box",
             WebkitLineClamp: 2,
@@ -264,7 +265,8 @@ export default function NewsCard({
         </h3>
 
         <p
-          className="text-xs leading-5 text-foreground-secondary/70 min-h-[40px]"
+          key={`summary-${item.id}-${textLanguage}`}
+          className={`text-xs leading-5 text-foreground-secondary/70 min-h-[40px] transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
           style={{
             display: "-webkit-box",
             WebkitLineClamp: 2,
@@ -277,7 +279,7 @@ export default function NewsCard({
 
         <div className="notranslate pt-3 border-t border-border-light" translate="no">
           <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-[0.16em] text-foreground-secondary/40">Source</div>
+            <div className="text-[10px] uppercase tracking-[0.16em] text-foreground-secondary/40">{t("common.source")}</div>
             {item.sourceUrl ? (
               <a
                 href={item.sourceUrl}
@@ -285,9 +287,9 @@ export default function NewsCard({
                 rel="noopener noreferrer"
                 onClick={(e) => e.stopPropagation()}
                 className="inline-flex max-w-[140px] items-center gap-1 text-[11px] font-bold text-foreground-secondary/80 transition-colors hover:text-accent"
-                aria-label={`Open original source: ${item.source || "news source"}`}
+                aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
               >
-                <span className="truncate">{item.source || "Original source"}</span>
+                <span className="truncate">{item.source || t("common.originalSource")}</span>
                 <ExternalLink size={11} className="shrink-0" />
               </a>
             ) : (
@@ -306,22 +308,22 @@ export default function NewsCard({
             </button>
             <button
               onClick={handlePlay}
-              aria-label="Listen to this article"
+              aria-label={t("common.listen")}
               className="inline-flex items-center gap-1.5 rounded-full bg-accent px-3 py-2 text-[11px] font-bold text-white shadow-sm hover:bg-accent-soft transition-colors cursor-pointer"
             >
               <Play size={12} fill="currentColor" />
-              Listen
+              {t("common.listen")}
             </button>
             <button
               onClick={handleShare}
-              aria-label="Share this article"
+              aria-label={t("common.share")}
               className="p-2 rounded-full text-foreground-secondary/50 hover:text-accent hover:bg-accent/10 transition-colors cursor-pointer"
             >
               <Share2 size={13} />
             </button>
             <button
               onClick={handleSave}
-              aria-label={isSaved ? "Unsave article" : "Save article"}
+              aria-label={isSaved ? t("common.saved") : t("common.save")}
               className="p-2 rounded-full hover:bg-accent/10 transition-colors cursor-pointer"
               style={{ color: isSaved ? "var(--color-accent)" : "color-mix(in oklab, var(--color-foreground-secondary) 50%, transparent)" }}
             >

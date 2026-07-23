@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getDbInstance } from "@/lib/db";
 import { resolveArticleImage } from "@/lib/article-image";
 import { type ArticleDbRow, errorStack, mapArticleRow } from "@/lib/api-utils";
+import { languageFromRequest } from "@/lib/api-language";
 import { NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsItem } from "@/lib/news-policy";
 
@@ -12,6 +13,7 @@ export async function GET(request: NextRequest) {
   try {
     const db = getDbInstance();
     const url = new URL(request.url);
+    const language = languageFromRequest(request);
     const q = url.searchParams.get("q") || "";
     const limit = Math.min(50, parseInt(url.searchParams.get("limit") || "20", 10));
 
@@ -22,8 +24,16 @@ export async function GET(request: NextRequest) {
     const searchTerm = `%${q}%`;
     const freshCutoff = new Date(Date.now() - NEWS_RETENTION_MS).toISOString();
     const allowedCategoryPlaceholders = TAMIL_NADU_NEWS_CATEGORIES.map(() => "?").join(", ");
+    const searchWhere = language === "en"
+      ? "(english_title LIKE ? OR english_headline LIKE ? OR english_summary LIKE ? OR english_content LIKE ? OR source LIKE ? OR category LIKE ? OR search_keywords LIKE ?)"
+      : "(title LIKE ? OR summary LIKE ? OR content LIKE ? OR source LIKE ? OR category LIKE ? OR search_keywords LIKE ?)";
+    const searchParams = language === "en"
+      ? [searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm]
+      : [searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm];
+
     const rows = db.prepare(`
       SELECT id, title, headline, summary, content, source, source_url, source_logo_url,
+             english_title, english_headline, english_summary, english_content, translation_provider, translation_updated_at,
              image_url, image_source, ai_image_url, ai_image_prompt, ai_image_generated_at,
              ai_video_url, video_status, video_prompt, video_generated_at, video_duration, video_thumbnail,
              animation_scene, animation_embed_url,
@@ -34,12 +44,13 @@ export async function GET(request: NextRequest) {
       WHERE retention != 'archived'
         AND category IN (${allowedCategoryPlaceholders})
         AND published_at >= ?
-        AND (title LIKE ? OR summary LIKE ? OR content LIKE ? OR source LIKE ? OR category LIKE ? OR search_keywords LIKE ?)
+        AND ${searchWhere}
       ORDER BY published_at DESC
       LIMIT ?
-    `).all(...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, limit) as ArticleDbRow[];
+    `).all(...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, ...searchParams, limit) as ArticleDbRow[];
 
     const articles = rows.map((row) => mapArticleRow(row, {
+      language,
       resolveImage: (article) => resolveArticleImage({
         imageUrl: article.image_url || "",
         imageSource: article.image_source || "",

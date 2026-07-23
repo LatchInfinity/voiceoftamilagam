@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDbInstance } from "@/lib/db";
 import { resolveArticleImage } from "@/lib/article-image";
-import { type ArticleDbRow, errorStack, mapArticleRow } from "@/lib/api-utils";
+import { type ArticleDbRow, errorStack, localizeStaticNewsItem, mapArticleRow } from "@/lib/api-utils";
+import { languageFromRequest } from "@/lib/api-language";
 import { balanceSources } from "@/lib/rss/balancer";
 import { MAX_ARTICLES_HOME, NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsItem } from "@/lib/news-policy";
+import { newsData } from "@/lib/news";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,6 +15,7 @@ export async function GET(request: NextRequest) {
   try {
     const db = getDbInstance();
     const url = new URL(request.url);
+    const language = languageFromRequest(request);
     const limit = Math.min(MAX_ARTICLES_HOME, parseInt(url.searchParams.get("limit") || "10", 10));
     const since = url.searchParams.get("since") || "";
     const freshCutoff = new Date(Date.now() - NEWS_RETENTION_MS).toISOString();
@@ -29,7 +32,9 @@ export async function GET(request: NextRequest) {
     params.push(limit);
 
     const rows = db.prepare(`
-      SELECT id, title, headline, summary, content, source, source_url, source_logo_url,
+      SELECT id, title, headline, summary, content,
+             english_title, english_headline, english_summary, english_content, translation_provider, translation_updated_at,
+             source, source_url, source_logo_url,
              image_url, image_source, ai_image_url, ai_image_prompt, ai_image_generated_at,
              ai_video_url, video_status, video_prompt, video_generated_at, video_duration, video_thumbnail,
              animation_scene, animation_embed_url,
@@ -43,6 +48,7 @@ export async function GET(request: NextRequest) {
     `).all(...params) as ArticleDbRow[];
 
     const articles = balanceSources(rows.map((row) => mapArticleRow(row, {
+      language,
       resolveImage: (article) => resolveArticleImage({
         imageUrl: article.image_url || "",
         imageSource: article.image_source || "",
@@ -50,6 +56,14 @@ export async function GET(request: NextRequest) {
         sceneName: article.ai_image_prompt || "",
       }),
     })).filter(isDisplayableNewsItem), { maxConsecutive: 1 });
+
+    if (articles.length === 0) {
+      const fallbackArticles = newsData.slice(0, limit).map((item) => localizeStaticNewsItem(item, language)).filter(isDisplayableNewsItem);
+      return NextResponse.json({
+        articles: fallbackArticles,
+        total: fallbackArticles.length,
+      });
+    }
 
     return NextResponse.json({ articles, total: articles.length });
   } catch (err: unknown) {

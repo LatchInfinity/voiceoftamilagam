@@ -6,10 +6,10 @@ import {
   buildEnglishSummary,
   buildNewsContent,
   buildNewsSummary,
-  cleanNewsText,
   cleanNewsTitle,
-  isMostlyTamil,
+  cleanNewsText,
 } from "@/lib/news-text";
+import { getStoredLanguage, type LanguageCode } from "@/lib/i18n";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, SYNC_INTERVAL_MS } from "@/lib/news-config";
 import { isDisplayableNewsCategory, isDisplayableNewsItem } from "@/lib/news-policy";
 import { getArticleTopicImage } from "@/lib/ai-image-url";
@@ -22,10 +22,12 @@ interface ApiNewsArticle {
   id: string;
   title: string;
   headline?: string;
+  englishTitle?: string;
   englishHeadline?: string;
   summary?: string;
   tamilSummary?: string;
   englishSummary?: string;
+  englishContent?: string;
   content?: string;
   source: string;
   sourceUrl?: string;
@@ -52,13 +54,6 @@ interface ApiNewsArticle {
   retention?: NewsItem["retention"];
 }
 
-interface GoogleTranslationArticle {
-  id: string;
-  englishHeadline?: string;
-  englishSummary?: string;
-  provider?: "google" | "local";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error || "Unable to refresh news");
 }
@@ -80,9 +75,9 @@ interface NewsState {
   setTimeFilter: (f: TimeFilterType) => void;
 
   initialize: () => void;
-  refresh: () => Promise<void>;
+  refresh: (language?: LanguageCode) => Promise<void>;
   acceptNewArticles: () => void;
-  fetchFromApi: () => Promise<void>;
+  fetchFromApi: (language?: LanguageCode) => Promise<void>;
   getPulseArticles: (tab: PulseTab) => NewsItem[];
   getArticlesByCategory: (category: string) => NewsItem[];
   getFilteredArticles: () => NewsItem[];
@@ -190,60 +185,6 @@ function resolveDisplayArticles(items: NewsItem[] | undefined): NewsItem[] {
   return deduplicateById(normalized);
 }
 
-function applyTranslatedArticles(
-  items: NewsItem[],
-  translations: GoogleTranslationArticle[],
-  provider: "google" | "local" = "google",
-): NewsItem[] {
-  const byId = new Map(translations.map((article) => [article.id, article]));
-  return items.map((item) => {
-    const translated = byId.get(item.id);
-    if (!translated) return item;
-
-    const englishHeadline = cleanNewsTitle(translated.englishHeadline || "");
-    const englishSummary = cleanNewsText(translated.englishSummary || "", { maxLength: 520 });
-
-    return {
-      ...item,
-      englishHeadline: englishHeadline && !isMostlyTamil(englishHeadline) ? englishHeadline : item.englishHeadline,
-      englishSummary: englishSummary && !isMostlyTamil(englishSummary) ? englishSummary : item.englishSummary,
-      translationProvider: provider === "google" ? "google" : item.translationProvider || "local",
-    };
-  });
-}
-
-async function translateArticlesWithGoogle(items: NewsItem[]): Promise<NewsItem[]> {
-  const candidates = items.filter((item) => (
-    isMostlyTamil(item.headline || "") ||
-    isMostlyTamil(item.tamilSummary || item.summary || item.content || "")
-  ));
-  if (candidates.length === 0) return items;
-
-  try {
-    const res = await fetch("/api/translate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        articles: candidates.slice(0, 50).map((item) => ({
-          id: item.id,
-          title: item.title,
-          headline: item.headline,
-          summary: item.summary,
-          tamilSummary: item.tamilSummary,
-          content: item.content,
-        })),
-      }),
-    });
-    if (!res.ok) return items;
-
-    const data = await res.json() as { articles?: GoogleTranslationArticle[]; provider?: "google" | "local" };
-    if (!Array.isArray(data.articles)) return items;
-    return applyTranslatedArticles(items, data.articles, data.provider || "google");
-  } catch {
-    return items;
-  }
-}
-
 function mapDbArticle(a: ApiNewsArticle): NewsItem {
   const headline = cleanNewsTitle(a.headline || a.title);
   const content = buildNewsContent(a.summary || a.tamilSummary, a.content || "", headline);
@@ -265,7 +206,8 @@ function mapDbArticle(a: ApiNewsArticle): NewsItem {
     englishHeadline: cleanNewsTitle(a.englishHeadline || ""),
     summary,
     tamilSummary: summary,
-    englishSummary: buildEnglishSummary({ ...a, headline, summary, content }),
+    englishSummary: cleanNewsText(a.englishSummary || buildEnglishSummary({ ...a, headline, summary, content }), { maxLength: 520 }),
+    englishContent: cleanNewsText(a.englishContent || a.englishSummary || "", { maxLength: 1200 }),
     content,
     source: a.source,
     sourceUrl: a.sourceUrl || "",
@@ -371,13 +313,14 @@ export const useNewsStore = create<NewsState>()(
         return result;
       },
 
-      fetchFromApi: async () => {
+      fetchFromApi: async (language) => {
         try {
-          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&_=` + Date.now(), { cache: "no-store" });
+          const lang = language || getStoredLanguage();
+          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&lang=${lang}&_=` + Date.now(), { cache: "no-store" });
           if (!res.ok) return;
           const data = await res.json() as { articles?: ApiNewsArticle[] };
           if (data.articles && data.articles.length > 0) {
-            const mapped = await translateArticlesWithGoogle(deduplicateById(data.articles.map(mapDbArticle)));
+            const mapped = deduplicateById(data.articles.map(mapDbArticle));
             const state = get();
             const existingIds = new Set(state.articles.map((a) => a.id));
             const newOnes = mapped.filter((a: NewsItem) => {
@@ -439,16 +382,15 @@ export const useNewsStore = create<NewsState>()(
         set({ destroy: () => { liveUpdateCleanup?.(); } });
       },
 
-      refresh: async () => {
+      refresh: async (language) => {
         set({ loading: true, error: null });
         try {
-          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&_=` + Date.now(), { cache: "no-store" });
+          const lang = language || getStoredLanguage();
+          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&lang=${lang}&_=` + Date.now(), { cache: "no-store" });
           if (!res.ok) throw new Error("API error");
           const data = await res.json() as { articles?: ApiNewsArticle[] };
           if (data.articles) {
-            const articles = data.articles.length > 0
-              ? await translateArticlesWithGoogle(deduplicateById(data.articles.map(mapDbArticle)))
-              : [];
+            const articles = data.articles.length > 0 ? deduplicateById(data.articles.map(mapDbArticle)) : [];
             set({
               articles,
               loading: false,

@@ -40,6 +40,8 @@ interface TranslationCacheEntry {
   expiresAt: number;
 }
 
+type GoogleLanguage = "ta" | "en";
+
 const MAX_ARTICLES = 50;
 const MAX_HEADLINE_CHARS = 180;
 const MAX_SUMMARY_CHARS = 760;
@@ -52,22 +54,23 @@ function getGoogleTranslateApiKey(): string {
   return process.env.GOOGLE_TRANSLATE_API_KEY || process.env.GOOGLE_CLOUD_TRANSLATE_API_KEY || "";
 }
 
-function cacheKey(text: string): string {
-  return `ta:en:${text}`;
+function cacheKey(text: string, source: GoogleLanguage, target: GoogleLanguage): string {
+  return `${source}:${target}:${text}`;
 }
 
-function getCachedTranslation(text: string): string | null {
-  const cached = translationCache.get(cacheKey(text));
+function getCachedTranslation(text: string, source: GoogleLanguage, target: GoogleLanguage): string | null {
+  const key = cacheKey(text, source, target);
+  const cached = translationCache.get(key);
   if (!cached) return null;
   if (cached.expiresAt <= Date.now()) {
-    translationCache.delete(cacheKey(text));
+    translationCache.delete(key);
     return null;
   }
   return cached.value;
 }
 
-function setCachedTranslation(text: string, value: string): void {
-  translationCache.set(cacheKey(text), { value, expiresAt: Date.now() + CACHE_TTL_MS });
+function setCachedTranslation(text: string, value: string, source: GoogleLanguage, target: GoogleLanguage): void {
+  translationCache.set(cacheKey(text, source, target), { value, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
 function buildLocalTranslations(articles: TranslateArticleInput[]): TranslateArticleOutput[] {
@@ -125,12 +128,17 @@ function chunkTextIndexes(indexes: number[], texts: string[]): number[][] {
   return chunks;
 }
 
-async function translateTextsWithGoogle(texts: string[], apiKey: string): Promise<string[]> {
+async function translateTextsWithGoogle(
+  texts: string[],
+  apiKey: string,
+  source: GoogleLanguage = "ta",
+  target: GoogleLanguage = "en",
+): Promise<string[]> {
   const results = new Array<string>(texts.length);
   const uncachedIndexes: number[] = [];
 
   texts.forEach((text, index) => {
-    const cached = getCachedTranslation(text);
+    const cached = getCachedTranslation(text, source, target);
     if (cached) {
       results[index] = cached;
     } else {
@@ -145,8 +153,8 @@ async function translateTextsWithGoogle(texts: string[], apiKey: string): Promis
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify({
         q,
-        source: "ta",
-        target: "en",
+        source,
+        target,
         format: "text",
       }),
       cache: "no-store",
@@ -165,7 +173,7 @@ async function translateTextsWithGoogle(texts: string[], apiKey: string): Promis
         maxLength: Math.max(texts[sourceIndex].length * 2, 240),
       });
       results[sourceIndex] = translated;
-      setCachedTranslation(texts[sourceIndex], translated);
+      setCachedTranslation(texts[sourceIndex], translated, source, target);
     });
   }
 
@@ -174,7 +182,33 @@ async function translateTextsWithGoogle(texts: string[], apiKey: string): Promis
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json().catch(() => ({})) as { articles?: TranslateArticleInput[] };
+    const body = await request.json().catch(() => ({})) as { articles?: TranslateArticleInput[]; text?: string; targetLanguage?: "ta" | "en" };
+    const commentText = cleanNewsText(body.text || "", { maxLength: 1000 });
+    if (commentText) {
+      const targetLanguage = body.targetLanguage || "en";
+      const apiKey = getGoogleTranslateApiKey();
+      const sourceLanguage: GoogleLanguage = isMostlyTamil(commentText) ? "ta" : "en";
+
+      if (sourceLanguage === targetLanguage) {
+        return NextResponse.json({ text: commentText, provider: "local" });
+      }
+
+      if (apiKey) {
+        const translated = await translateTextsWithGoogle([commentText], apiKey, sourceLanguage, targetLanguage);
+        return NextResponse.json({
+          text: cleanNewsText(translated[0] || commentText, { maxLength: 1000 }),
+          provider: "google",
+        });
+      }
+
+      if (targetLanguage === "ta") {
+        return NextResponse.json({ text: commentText, provider: "local" });
+      }
+
+      const [fallback] = buildLocalTranslations([{ id: "comment", summary: commentText, content: commentText }]);
+      return NextResponse.json({ text: fallback?.englishSummary || commentText, provider: "local" });
+    }
+
     const articles = Array.isArray(body.articles) ? body.articles.slice(0, MAX_ARTICLES) : [];
     if (articles.length === 0) {
       return NextResponse.json({ articles: [], provider: "google" });
@@ -222,7 +256,7 @@ export async function POST(request: NextRequest) {
     });
 
     const translations = textsToTranslate.length > 0
-      ? await translateTextsWithGoogle(textsToTranslate, apiKey)
+      ? await translateTextsWithGoogle(textsToTranslate, apiKey, "ta", "en")
       : [];
 
     slots.forEach((slot, index) => {

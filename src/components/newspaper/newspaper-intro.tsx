@@ -9,14 +9,14 @@ import { getCurrentEdition } from "@/lib/editions";
 import { newsData as staticNewsData } from "@/lib/news";
 import { useNewsStore } from "@/store/news-store";
 import DeskEnvironment, { SunMoon, DeskCalendar } from "@/components/newspaper/desk-items";
-import { SceneMotion } from "@/components/news-image-section";
-import { resolveNewsAnimationScene } from "@/lib/news-animation";
-import { getCategoryFallbackImageUrl } from "@/lib/category-images";
-import { getArticleDisplayText, getArticleHeadlineText } from "@/lib/news-text";
+import CommentsSection from "@/components/comments-section";
+import { useLanguage } from "@/components/language-provider";
+import { getCategoryGradient } from "@/lib/category-gradients";
+import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText } from "@/lib/news-text";
 import type { NewsItem, ReactionType } from "@/types";
 
-const CLOSE_DURATION = 1400;
-const OPEN_DURATION = 2000;
+const CLOSE_DURATION = 520;
+const OPEN_DURATION = 640;
 
 function publishedTimeValue(item: NewsItem): number {
   const value = new Date(item.publishedAt).getTime();
@@ -38,64 +38,8 @@ function resolveNewspaperArticles(liveArticles: NewsItem[]): NewsItem[] {
   return Array.from(seen.values()).sort((a, b) => publishedTimeValue(b) - publishedTimeValue(a));
 }
 
-function normalizeText(value: string): string {
-  return value.toLowerCase().replace(/[^\w\s\u0B80-\u0BFF]/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function textHas(text: string, terms: string[]): boolean {
-  return terms.some((t) => {
-    const n = normalizeText(t);
-    if (!n) return false;
-    if (/^[a-z0-9 ]+$/.test(n)) {
-      return new RegExp(`(^|\\s)${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|\\s)`).test(text);
-    }
-    return text.includes(n);
-  });
-}
-
-const POLITICAL_TERMS = ["assembly", "legislative", "minister", "chief minister", "MLA", "MLC", "சட்டப்பேரவை", "சட்டசபை", "அமைச்சர்", "முதலமைச்சர்", "அரசியல்", "தேர்தல்", "election", "vote", "party", "கட்சி", "ஆளுநர்", "governor"];
-const GOVERNMENT_TERMS = ["government", "scheme", "policy", "budget", "tender", "பட்ஜெட்", "திட்டம்", "ஒப்பந்தம்", "அரசு அறிவிப்பு", "அரசு திட்டம்", "ரூபாய்", "crore", "crores", "lakh", "lakhs", "மானியம்", "subsidy", "welfare"];
-const CRIME_TERMS = ["crime", "arrest", "murder", "theft", "court", "police", "FIR", "குற்றம்", "கைது", "கொலை", "திருட்டு", "நீதிமன்ற", "வழக்கு", "காவல் நிலையம்", "சிறை", "jail", "prison", "fraud", "scam", "cheating", "cyber", "மோசடி", "சைபர்"];
-const ACCIDENT_TERMS = ["accident", "crash", "collision", "fire", "explosion", "gas leak", "ammonia", "factory accident", "injured", "hospitalized", "விபத்து", "மோதல்", "தீ விபத்து", "வெடிப்பு", "வாயு கசிவு", "காயம்", "மருத்துவமனை"];
-const TRANSPORT_TERMS = ["train", "metro", "bus", "railway", "airport", "road", "traffic", "transport", "flight", "போக்குவரத்து", "ரயில்", "மெட்ரோ", "பேருந்து", "விமானம்", "சாலை", "விமான நிலையம்", "track", "platform", "சுங்கச்சாவடி"];
-const SPORTS_TERMS = ["cricket", "football", "kabaddi", "match", "tournament", "player", "score", " Stadium", "IPL", "விளையாட்டு", "கிரிக்கெட்", "கபடி", "போட்டி", "வீரர்", "சாம்பியன்", "Olympic", "Olympics", "தகரம்"];
-const EDUCATION_TERMS = ["school", "college", "university", "exam", "student", "teacher", "results", "admission", "graduation", "கல்வி", "பள்ளி", "கல்லூரி", "பல்கலைக்கழகம்", "தேர்வு", "மாணவர்", "ஆசிரியர்", "மதிப்பெண்", "தரவரிசை"];
-const TECHNOLOGY_TERMS = ["technology", "tech", "AI", "robot", "startup", "software", "digital", "cyber", "app", "இணைய", "தொழில்நுட்பம்", "செயற்கை", "அறிவியல்", "டிஜிட்டல்", "ஸ்டார்ட்அப்", "மென்பொருள்", "ஹேக்", "hack"];
-const BUSINESS_TERMS = ["business", "market", "economy", "stock", "share", "investment", "trade", "GST", "price", "gold", "oil", "petrol", "diesel", "inflation", "வணிகம்", "சந்தை", "முதலீடு", "தொழில்", "விலை", "தங்கம்", "பங்கு", "சரக்கு", "ஏற்றுமதி"];
-const WEATHER_TERMS = ["rain", "heavy rain", "storm", "cyclone", "flood", "weather", "cloud", "thunderstorm", "heat wave", "மழை", "வானிலை", "புயல்", "வெள்ளம்", "மேகம்", "இடி மின்னல்", "வெப்ப அலை", "சூறாவளி"];
-const AGRICULTURE_TERMS = ["farm", "crop", "harvest", "paddy", "rice", "agriculture", "farmer", "irrigation", "field", "வேளாண்மை", "விவசாயி", "விவசாயம்", "நெல்", "பயிர்", "அறுவடை", "குளிர்சாதனம்"];
-
-interface VideoRule {
-  video: string;
-  terms: string[];
-}
-
-const CONTENT_VIDEO_RULES: VideoRule[] = [
-  { video: "/generated-videos/politics/assembly.mp4", terms: POLITICAL_TERMS },
-  { video: "/generated-videos/politics/assembly.mp4", terms: GOVERNMENT_TERMS },
-  { video: "/generated-videos/crime/police-chase.mp4", terms: ["chase", "pursuit", "துரத்தல்", "விரட்ட"] },
-  { video: "/generated-videos/crime/crime.mp4", terms: CRIME_TERMS },
-  { video: "/generated-videos/accident/accident.mp4", terms: ACCIDENT_TERMS },
-  { video: "/generated-videos/transport/transport.mp4", terms: TRANSPORT_TERMS },
-  { video: "/generated-videos/sports/sports.mp4", terms: SPORTS_TERMS },
-  { video: "/generated-videos/education/education.mp4", terms: EDUCATION_TERMS },
-  { video: "/generated-videos/technology/technology.mp4", terms: TECHNOLOGY_TERMS },
-  { video: "/generated-videos/business/business.mp4", terms: BUSINESS_TERMS },
-  { video: "/generated-videos/weather/weather.mp4", terms: WEATHER_TERMS },
-  { video: "/generated-videos/district/district-news.mp4", terms: AGRICULTURE_TERMS },
-];
-
-function resolveContentVideo(headline: string, summary: string, category: string): string {
-  const haystack = normalizeText(`${headline} ${summary} ${category}`);
-  for (const rule of CONTENT_VIDEO_RULES) {
-    if (textHas(haystack, rule.terms)) return rule.video;
-  }
-  return "/generated-videos/district/district-news.mp4";
-}
-
 const NewspaperThumbnail = memo(function NewspaperThumbnail({
   article,
-  isActive,
   aspectRatio = "16/9",
   showCategoryLabel = false,
   editionAccent,
@@ -106,69 +50,33 @@ const NewspaperThumbnail = memo(function NewspaperThumbnail({
   showCategoryLabel?: boolean;
   editionAccent?: string;
 }) {
-  const [imgError, setImgError] = useState(false);
-  const [canPlay, setCanPlay] = useState(false);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const sceneKey = resolveNewsAnimationScene({
-    category: article.category,
-    headline: article.headline,
-    summary: article.tamilSummary || article.englishSummary,
-    source: article.source,
-  });
-  const videoUrl = article.aiVideoUrl || resolveContentVideo(article.headline, article.tamilSummary || article.englishSummary, article.category);
-  const posterUrl = article.aiImageUrl || article.imageUrl || getCategoryFallbackImageUrl(article.category);
-  const webmUrl = videoUrl.replace(/\.mp4($|\?)/, ".webm$1");
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (canPlay && isActive) {
-      video.play().catch(() => undefined);
-    } else {
-      video.pause();
-    }
-  }, [canPlay, isActive]);
+  const { category: translateCategory } = useLanguage();
+  const gradient = getCategoryGradient(article.category);
 
   return (
     <div
       className="relative w-full overflow-hidden rounded-sm"
-      style={{ aspectRatio, background: "#0F172A" }}
+      style={{ aspectRatio, background: gradient.background }}
     >
-      {posterUrl && !imgError && !canPlay && (
-        <img
-          src={posterUrl}
-          alt=""
-          aria-hidden="true"
-          loading="lazy"
-          className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${canPlay ? "opacity-0" : "opacity-100"}`}
-          onError={() => setImgError(true)}
-        />
-      )}
-      {!posterUrl || imgError ? (
-        <SceneMotion sceneKey={sceneKey} isCurrentlyPlaying={isActive} />
-      ) : null}
-      <video
-        ref={videoRef}
-        muted
-        playsInline
-        loop
-        preload="metadata"
-        aria-hidden="true"
-        onCanPlay={() => setCanPlay(true)}
-        onLoadedData={() => setCanPlay(true)}
-        onError={() => setCanPlay(false)}
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${canPlay ? "opacity-100" : "opacity-0"}`}
+      <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+      <span
+        className="absolute right-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
+        style={{ background: gradient.badge }}
       >
-        {webmUrl !== videoUrl ? <source src={webmUrl} type="video/webm" /> : null}
-        <source src={videoUrl} type="video/mp4" />
-      </video>
-      <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/10" />
+        {translateCategory(article.category)}
+      </span>
+      <span
+        className="absolute bottom-2 left-2 h-1.5 w-10 rounded-full"
+        style={{ background: `linear-gradient(90deg, ${gradient.accent}, ${gradient.secondary})` }}
+        aria-hidden="true"
+      />
       {showCategoryLabel && editionAccent && (
         <span
-          className="absolute bottom-2 left-3 text-[8px] font-bold text-white px-1.5 py-0.5 rounded-sm z-10"
+          className="absolute bottom-2 left-14 text-[8px] font-bold text-white px-1.5 py-0.5 rounded-sm z-10"
           style={{ background: `${editionAccent}cc` }}
         >
-          {article.category}
+          {translateCategory(article.category)}
         </span>
       )}
     </div>
@@ -182,13 +90,6 @@ const reactionIcons: Record<ReactionType, React.ReactNode> = {
   helpful: <ThumbsUp size={11} />,
 };
 
-const reactionLabels: Record<ReactionType, string> = {
-  love: "Love",
-  trending: "Trending",
-  celebrate: "Celebrate",
-  helpful: "Helpful",
-};
-
 const reactionColors: Record<ReactionType, string> = {
   love: "#e11d48",
   trending: "#0f766e",
@@ -198,17 +99,56 @@ const reactionColors: Record<ReactionType, string> = {
 
 const pageTurnVariants = {
   enter: (dir: number) => ({
-    x: dir > 0 ? 400 : -400,
+    x: dir > 0 ? 64 : -64,
     opacity: 0,
-    rotateY: dir > 0 ? -20 : 20,
+    rotateY: dir > 0 ? -48 : 48,
+    transformOrigin: dir > 0 ? "left center" : "right center",
   }),
-  center: { x: 0, opacity: 1, rotateY: 0 },
+  center: { x: 0, opacity: 1, rotateY: 0, transformOrigin: "center center" },
   exit: (dir: number) => ({
-    x: dir > 0 ? -400 : 400,
+    x: dir > 0 ? -64 : 64,
     opacity: 0,
-    rotateY: dir > 0 ? 20 : -20,
+    rotateY: dir > 0 ? 48 : -48,
+    transformOrigin: dir > 0 ? "right center" : "left center",
   }),
 };
+
+function readingTimeFor(text: string, language: "ta" | "en"): string {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  const minutes = Math.max(1, Math.ceil(words / 180));
+  return language === "ta" ? `${minutes} நிமிடம் வாசிப்பு` : `${minutes} min read`;
+}
+
+function truncateAtSentence(value: string, maxLength: number): string {
+  if (value.length <= maxLength) return value;
+  const clipped = value.slice(0, maxLength);
+  const boundary = Math.max(
+    clipped.lastIndexOf("."),
+    clipped.lastIndexOf("!"),
+    clipped.lastIndexOf("?"),
+    clipped.lastIndexOf("।"),
+    clipped.lastIndexOf(" "),
+  );
+  return `${clipped.slice(0, boundary > 260 ? boundary : maxLength).trim()}...`;
+}
+
+function mobileArticleUrl(articleId: string): string {
+  if (typeof window === "undefined") return "";
+  const url = new URL(window.location.href);
+  url.searchParams.set("view", "newspaper");
+  url.searchParams.set("article", articleId);
+  return url.toString();
+}
+
+function getUrlArticleId(): string | null {
+  if (typeof window === "undefined") return null;
+  const url = new URL(window.location.href);
+  return url.searchParams.get("article") || url.searchParams.get("news");
+}
+
+function isMobileViewport(): boolean {
+  return typeof window !== "undefined" && window.innerWidth < 768;
+}
 
 function PaperTexture() {
   return (
@@ -225,12 +165,34 @@ function PaperTexture() {
   );
 }
 
-const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay, handleReaction }: {
+const PageCard = memo(function PageCard({
+  article,
+  isActive,
+  edition,
+  handlePlay,
+  handleReaction,
+  layout = "desktop",
+  articleNumber,
+  totalArticles,
+  shareUrl,
+  onClose,
+  isAudioActive = false,
+  isAudioLoading = false,
+  isAudioPlaying = false,
+}: {
   article: NewsItem;
   isActive: boolean;
   edition: ReturnType<typeof getCurrentEdition>;
-  handlePlay: (item: NewsItem) => void;
+  handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
   handleReaction: (articleId: string, reaction: ReactionType) => void;
+  layout?: "desktop" | "mobile";
+  articleNumber?: number;
+  totalArticles?: number;
+  shareUrl?: string;
+  onClose?: () => void;
+  isAudioActive?: boolean;
+  isAudioLoading?: boolean;
+  isAudioPlaying?: boolean;
 }) {
   const articleReactions = useAppStore(s => s.articleReactions);
   const getUserReaction = useAppStore(s => s.getUserReaction);
@@ -241,7 +203,7 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
   const username = useUserStore(s => s.currentUser?.username || "anonymous");
   const updateDailyTask = useUserStore(s => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore(s => s.setLanguage);
-  const [language, setLanguage] = useState<"ta" | "en">("ta");
+  const { language, setLanguage, t, category: translateCategory, date, time } = useLanguage();
 
   const counts = articleReactions[article.id] || {};
   const totalReactions = Object.keys(counts).length;
@@ -249,11 +211,16 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
   const isSaved = savedArticles.includes(article.id);
   const headline = getArticleHeadlineText(article, language);
   const summary = getArticleDisplayText(article, language);
-  const languageLabel = language === "ta" ? "Switch to English" : "Switch to Tamil";
+  const fullArticle = getArticleContentText(article, language);
+  const [articleExpanded, setArticleExpanded] = useState(false);
+  const visibleArticle = articleExpanded ? fullArticle : truncateAtSentence(fullArticle, 920);
+  const hasMoreArticle = fullArticle.length > visibleArticle.length;
+  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
+  const listenLabel = isAudioActive && isAudioLoading ? t("common.loading") : isAudioActive && isAudioPlaying ? t("common.playing") : t("common.listen");
 
   const handleShare = async () => {
     updateDailyTask("share-article", 1);
-    const url = article.sourceUrl || (typeof window !== "undefined" ? window.location.href : "");
+    const url = shareUrl || article.sourceUrl || (typeof window !== "undefined" ? window.location.href : "");
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({ title: headline, text: summary, url });
@@ -265,23 +232,211 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
 
     try {
       await navigator.clipboard.writeText(url);
-      addToast("Link copied ✓");
+      addToast(t("toasts.linkCopied"));
     } catch {
-      addToast("Could not copy link", "error");
+      addToast(t("toasts.copyFailed"), "error");
     }
   };
 
   const handleSave = () => {
     if (isSaved) {
       unsaveArticle(article.id);
-      addToast("Article removed from saved");
+      addToast(t("toasts.articleRemoved"));
       return;
     }
 
     saveArticle(article.id);
-    addToast("Article saved ✓");
+    addToast(t("toasts.articleSaved"));
     updateDailyTask("save-articles", 1);
   };
+
+  if (layout === "mobile") {
+    return (
+      <article
+        className="relative h-[100dvh] overflow-hidden rounded-none bg-white"
+        style={{
+          fontFamily: "'Noto Sans Tamil', Georgia, serif",
+          boxShadow: isActive ? `inset 0 0 0 1px ${edition.accent}30` : "none",
+          contain: "layout style paint",
+        }}
+      >
+        <PaperTexture />
+        <div className="absolute inset-0 z-[1] flex flex-col">
+          <div
+            className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2 pt-[calc(0.8rem+env(safe-area-inset-top))]"
+            style={{ borderBottom: "1px solid #e8e1d6" }}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <span className="max-w-[44vw] truncate rounded-sm px-2 py-1 text-[9px] font-bold uppercase tracking-[0.12em] text-white" style={{ background: edition.accent }}>
+                  {translateCategory(article.category)}
+                </span>
+                {articleNumber && totalArticles ? (
+                  <span className="shrink-0 text-[10px] font-semibold" style={{ color: "#8a8175" }}>
+                    {articleNumber}/{totalArticles}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setAudioLanguage(language);
+                  handlePlay(article, language);
+                }}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-sm px-3 text-[11px] font-bold text-white"
+                style={{ background: isAudioActive ? "#1f2937" : edition.accent }}
+                aria-label={t("common.listen")}
+              >
+                <Volume2 size={13} className={isAudioActive && isAudioLoading ? "animate-pulse" : ""} />
+                {listenLabel}
+              </button>
+              {onClose ? (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onClose();
+                  }}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-black/10 bg-white text-[#6d6258] shadow-sm"
+                  aria-label={t("common.close")}
+                >
+                  <X size={15} />
+                </button>
+              ) : null}
+            </div>
+          </div>
+
+          <div
+            className="flex-1 overflow-y-auto px-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-4"
+            style={{ WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }}
+          >
+            <h1 className="text-[25px] font-black leading-[1.18] tracking-normal" style={{ color: "#171717" }}>
+              {headline}
+            </h1>
+
+            <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold" style={{ color: "#776f65" }}>
+              {article.sourceUrl ? (
+                <a
+                  href={article.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 underline-offset-2 hover:underline"
+                  style={{ color: edition.accent }}
+                >
+                  <span>{article.source}</span>
+                  <ExternalLink size={11} />
+                </a>
+              ) : (
+                <span>{article.source}</span>
+              )}
+              <span>{date(article.publishedAt, { day: "numeric", month: "short", year: "numeric" })}</span>
+              <span>{time(article.publishedAt)}</span>
+              <span>{readingTimeFor(fullArticle, language)}</span>
+            </div>
+
+            <div className="mt-4 overflow-hidden rounded-sm">
+              <NewspaperThumbnail article={article} isActive={isActive} aspectRatio="16/10" />
+            </div>
+
+            {summary && summary !== fullArticle ? (
+              <p className="mt-4 border-l-2 pl-3 text-[13px] font-semibold leading-relaxed" style={{ borderColor: `${edition.accent}66`, color: "#4f4a43" }}>
+                {summary}
+              </p>
+            ) : null}
+
+            <div className="mt-5 text-[15px] leading-[1.85]" style={{ color: "#292521" }}>
+              {visibleArticle.split(/\n+/).filter(Boolean).map((paragraph, index) => (
+                <p key={`${article.id}-p-${index}`} className="mb-4">
+                  {paragraph}
+                </p>
+              ))}
+            </div>
+
+            {hasMoreArticle ? (
+              <button
+                type="button"
+                onClick={() => setArticleExpanded((expanded) => !expanded)}
+                className="mb-5 rounded-sm border px-3 py-2 text-[12px] font-bold"
+                style={{ borderColor: `${edition.accent}55`, color: edition.accent, background: `${edition.accent}08` }}
+              >
+                    {articleExpanded ? t("common.showLess") : t("common.showMore")}
+              </button>
+            ) : null}
+
+            <div className="mt-2 border-t pt-3" style={{ borderColor: "#e8e1d6" }}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1">
+                  {(Object.keys(reactionIcons) as ReactionType[]).map(r => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => handleReaction(article.id, r)}
+                      className="grid h-9 w-9 place-items-center rounded-sm transition-colors"
+                      style={{
+                        color: activeReaction === r ? reactionColors[r] : "#948b80",
+                        background: activeReaction === r ? `${reactionColors[r]}12` : "#f7f2ea",
+                      }}
+                      title={t(`newspaper.reactions.${r}`)}
+                      aria-label={t(`newspaper.reactions.${r}`)}
+                    >
+                      {reactionIcons[r]}
+                    </button>
+                  ))}
+                  {totalReactions > 0 && (
+                    <span className="ml-1 text-[11px] font-bold" style={{ color: "#8a8175" }}>{totalReactions}</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = language === "ta" ? "en" : "ta";
+                      setLanguage(next);
+                      setAudioLanguage(next);
+                    }}
+                    className="grid h-9 w-9 place-items-center rounded-sm"
+                    style={{ color: "#7d746a", background: "#f7f2ea" }}
+                    title={languageLabel}
+                    aria-label={languageLabel}
+                  >
+                    <Languages size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { void handleShare(); }}
+                    className="grid h-9 w-9 place-items-center rounded-sm"
+                    style={{ color: "#7d746a", background: "#f7f2ea" }}
+                    title={t("common.share")}
+                    aria-label={t("common.share")}
+                  >
+                    <Share2 size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSave}
+                    className="grid h-9 w-9 place-items-center rounded-sm"
+                    style={{ color: isSaved ? edition.accent : "#7d746a", background: "#f7f2ea" }}
+                    title={isSaved ? t("common.saved") : t("common.save")}
+                    aria-label={isSaved ? t("common.saved") : t("common.save")}
+                  >
+                    {isSaved ? <BookmarkCheck size={15} style={{ fill: edition.accent }} /> : <Bookmark size={15} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 min-h-[320px] border-t pt-4" style={{ borderColor: "#e8e1d6" }}>
+              <CommentsSection newsId={article.id} />
+            </div>
+          </div>
+        </div>
+      </article>
+    );
+  }
 
   return (
     <div
@@ -303,7 +458,7 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
       <div className="absolute inset-0 flex flex-col p-4" style={{ zIndex: 1, fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
         <div className="flex items-center gap-1.5 mb-2 flex-shrink-0">
           <span className="px-1.5 py-0.5 text-[7px] font-semibold text-white rounded-sm" style={{ background: edition.accent }}>
-            {article.category}
+            {translateCategory(article.category)}
           </span>
           {isActive && (
             <div
@@ -323,7 +478,7 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
                   />
                 ))}
               </div>
-              <span className="text-[6px] font-bold tracking-[0.3px]" style={{ color: edition.accent }}>▶ NOW PLAYING</span>
+              <span className="text-[6px] font-bold tracking-[0.3px]" style={{ color: edition.accent }}>{t("common.nowPlaying")}</span>
             </div>
           )}
         </div>
@@ -352,7 +507,7 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-0.5 text-[7px] font-medium"
                   style={{ color: "#888" }}
-                  title="Original source"
+                  title={t("common.originalSource")}
                 >
                   <span>{article.source}</span>
                   <ExternalLink size={7} />
@@ -360,13 +515,16 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
               ) : (
                 <span className="text-[7px] font-medium" style={{ color: "#888" }}>{article.source}</span>
               )}
-              <span className="text-[6px]" style={{ color: "#aaa" }}>{article.publishedAt}</span>
+              <span className="text-[6px]" style={{ color: "#aaa" }}>{date(article.publishedAt, { day: "numeric", month: "short" })}</span>
             </div>
             {!isActive && (
-              <button onClick={() => handlePlay(article)}
+              <button onClick={() => {
+                setAudioLanguage(language);
+                handlePlay(article, language);
+              }}
                 className="flex items-center gap-1 px-1.5 py-0.5 text-[7px] font-semibold text-white rounded-sm cursor-pointer"
                 style={{ background: edition.accent }}>
-                <Volume2 size={8} /> கேள்
+                <Volume2 size={8} /> {t("newspaper.listenLabel")}
               </button>
             )}
           </div>
@@ -380,7 +538,8 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
                     color: activeReaction === r ? reactionColors[r] : "#aaa",
                     background: activeReaction === r ? `${reactionColors[r]}10` : "transparent",
                   }}
-                  title={reactionLabels[r]}
+                  title={t(`newspaper.reactions.${r}`)}
+                  aria-label={t(`newspaper.reactions.${r}`)}
                 >
                   {reactionIcons[r]}
                 </button>
@@ -409,8 +568,8 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
                 onClick={() => { void handleShare(); }}
                 className="grid h-5 w-5 place-items-center rounded-sm transition-colors cursor-pointer"
                 style={{ color: "#999" }}
-                title="Share"
-                aria-label="Share article"
+                title={t("common.share")}
+                aria-label={t("common.share")}
               >
                 <Share2 size={9} />
               </button>
@@ -419,8 +578,8 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
                 onClick={handleSave}
                 className="grid h-5 w-5 place-items-center rounded-sm transition-colors cursor-pointer"
                 style={{ color: isSaved ? edition.accent : "#999" }}
-                title={isSaved ? "Unsave" : "Save"}
-                aria-label={isSaved ? "Unsave article" : "Save article"}
+                title={isSaved ? t("common.saved") : t("common.save")}
+                aria-label={isSaved ? t("common.saved") : t("common.save")}
               >
                 {isSaved ? <BookmarkCheck size={9} style={{ fill: edition.accent }} /> : <Bookmark size={9} />}
               </button>
@@ -431,6 +590,262 @@ const PageCard = memo(function PageCard({ article, isActive, edition, handlePlay
     </div>
   );
 });
+
+export function MobileNewspaperView() {
+  const liveArticles = useNewsStore(s => s.articles);
+  const playNews = useAppStore(s => s.playNews);
+  const setReaction = useAppStore(s => s.setReaction);
+  const removeReaction = useAppStore(s => s.removeReaction);
+  const getUserReaction = useAppStore(s => s.getUserReaction);
+  const setActiveNav = useAppStore(s => s.setActiveNav);
+  const setNewspaperAudioMode = useAppStore(s => s.setNewspaperAudioMode);
+  const audioArticleId = useAudioStore(s => s.articleId);
+  const audioIsLoading = useAudioStore(s => s.isLoading);
+  const audioIsPlaying = useAudioStore(s => s.isPlaying);
+  const setAudioLanguage = useAudioStore(s => s.setLanguage);
+  const { t } = useLanguage();
+  const currentUser = useUserStore(s => s.currentUser);
+  const edition = getCurrentEdition();
+  const newsData = useMemo(() => resolveNewspaperArticles(liveArticles), [liveArticles]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const touchRef = useRef({
+    startX: 0,
+    startY: 0,
+    dx: 0,
+    dy: 0,
+    intent: "undecided" as "undecided" | "horizontal" | "vertical",
+  });
+  const currentIndexRef = useRef(0);
+  const newsDataRef = useRef(newsData);
+  const didWriteInitialUrl = useRef(false);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const username = currentUser?.username || "anonymous";
+
+  useEffect(() => {
+    newsDataRef.current = newsData;
+  }, [newsData]);
+
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
+
+  const writeArticleHistory = useCallback((articleId: string, mode: "push" | "replace" = "push") => {
+    if (!isMobileViewport() || !articleId) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("article") === articleId && url.searchParams.get("view") === "newspaper") return;
+    url.searchParams.set("view", "newspaper");
+    url.searchParams.set("article", articleId);
+    window.history[mode === "push" ? "pushState" : "replaceState"](
+      { kuralMobileNewspaper: true, articleId },
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  }, []);
+
+  const blurFocusedArticleControl = useCallback(() => {
+    if (typeof document === "undefined") return;
+    const activeElement = document.activeElement;
+    if (!(activeElement instanceof HTMLElement)) return;
+    const activeSlide = activeElement.closest("[data-article-id]");
+    if (activeSlide && sectionRef.current?.contains(activeSlide)) {
+      activeElement.blur();
+    }
+  }, []);
+
+  const goToIndex = useCallback((nextIndex: number, historyMode: "push" | "replace" | "none" = "push") => {
+    const bounded = Math.max(0, Math.min(nextIndex, newsDataRef.current.length - 1));
+    if (bounded === currentIndexRef.current || newsDataRef.current.length === 0) return;
+    blurFocusedArticleControl();
+    currentIndexRef.current = bounded;
+    setCurrentIndex(bounded);
+    const nextArticle = newsDataRef.current[bounded];
+    if (nextArticle && historyMode !== "none") writeArticleHistory(nextArticle.id, historyMode);
+  }, [blurFocusedArticleControl, writeArticleHistory]);
+
+  const handlePlay = useCallback((item: NewsItem, language: "ta" | "en" = "ta") => {
+    const queueIndex = Math.max(0, newsData.findIndex((article) => article.id === item.id));
+    setAudioLanguage(language);
+    playNews({
+      id: item.id, headline: item.headline, englishHeadline: item.englishHeadline, imageUrl: item.imageUrl,
+      tamilSummary: item.tamilSummary, englishSummary: item.englishSummary,
+      content: item.content,
+      source: item.source, sourceUrl: item.sourceUrl, category: item.category, publishedAt: item.publishedAt,
+    }, queueIndex, newsData.map(n => ({
+      id: n.id, headline: n.headline, englishHeadline: n.englishHeadline, imageUrl: n.imageUrl,
+      tamilSummary: n.tamilSummary, englishSummary: n.englishSummary,
+      content: n.content,
+      source: n.source, sourceUrl: n.sourceUrl, category: n.category, publishedAt: n.publishedAt,
+    })));
+    setNewspaperAudioMode(true);
+  }, [newsData, playNews, setAudioLanguage, setNewspaperAudioMode]);
+
+  const handleReactionFn = useCallback((articleId: string, reaction: ReactionType) => {
+    const active = getUserReaction(articleId, username);
+    if (active === reaction) removeReaction(articleId);
+    else setReaction(articleId, reaction);
+  }, [getUserReaction, username, removeReaction, setReaction]);
+
+  useEffect(() => {
+    if (!isMobileViewport() || newsData.length === 0) return;
+    const articleId = getUrlArticleId();
+    const urlIndex = articleId ? newsData.findIndex((article) => article.id === articleId) : -1;
+    if (urlIndex >= 0) {
+      currentIndexRef.current = urlIndex;
+      queueMicrotask(() => setCurrentIndex(urlIndex));
+      didWriteInitialUrl.current = true;
+      return;
+    }
+    if (!didWriteInitialUrl.current) {
+      didWriteInitialUrl.current = true;
+      writeArticleHistory(newsData[0].id, "push");
+    }
+  }, [newsData, writeArticleHistory]);
+
+  useEffect(() => {
+    if (!isMobileViewport()) return;
+    const handlePopState = () => {
+      if (!isMobileViewport()) return;
+      const articleId = getUrlArticleId();
+      if (!articleId) return;
+      const nextIndex = newsDataRef.current.findIndex((article) => article.id === articleId);
+      if (nextIndex >= 0) goToIndex(nextIndex, "none");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [goToIndex]);
+
+  useEffect(() => {
+    if (currentIndex >= newsData.length && newsData.length > 0) {
+      goToIndex(newsData.length - 1, "replace");
+    }
+  }, [currentIndex, goToIndex, newsData.length]);
+
+  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    touchRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      dx: 0,
+      dy: 0,
+      intent: "undecided",
+    };
+    setIsDragging(true);
+  };
+
+  const handleTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
+    if (event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const state = touchRef.current;
+    state.dx = touch.clientX - state.startX;
+    state.dy = touch.clientY - state.startY;
+    const absX = Math.abs(state.dx);
+    const absY = Math.abs(state.dy);
+
+    if (state.intent === "undecided" && (absX > 8 || absY > 8)) {
+      state.intent = absX > absY * 1.28 ? "horizontal" : "vertical";
+    }
+
+    if (state.intent !== "horizontal") return;
+    const atStart = currentIndexRef.current === 0 && state.dx > 0;
+    const atEnd = currentIndexRef.current === newsDataRef.current.length - 1 && state.dx < 0;
+    const resistance = atStart || atEnd ? 0.32 : 1;
+    setDragX(Math.max(-110, Math.min(110, state.dx * resistance)));
+  };
+
+  const handleTouchEnd = () => {
+    const state = touchRef.current;
+    setIsDragging(false);
+    setDragX(0);
+    if (state.intent !== "horizontal") return;
+    const absX = Math.abs(state.dx);
+    const absY = Math.abs(state.dy);
+    if (absX < 54 || absX < absY * 1.35) return;
+    if (state.dx < 0) goToIndex(currentIndexRef.current + 1);
+    else goToIndex(currentIndexRef.current - 1);
+  };
+
+  if (newsData.length === 0) {
+    return (
+      <div className="grid h-[100dvh] place-items-center bg-white px-6 text-center">
+        <div>
+          <Newspaper className="mx-auto mb-3" size={34} style={{ color: edition.accent }} />
+          <p className="text-sm font-bold text-foreground-secondary">{t("newspaper.noArticles")}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <section
+      ref={sectionRef}
+      className="fixed inset-0 z-[80] overflow-hidden bg-[#f5f1ea] notranslate"
+      translate="no"
+      style={{ touchAction: "pan-y" }}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+    >
+      <div className="pointer-events-none absolute inset-0 z-0" style={{ background: `radial-gradient(ellipse at 50% 0%, ${edition.accent}12 0%, transparent 58%)` }} />
+
+      <div
+        className="relative z-[1] flex h-full will-change-transform"
+        style={{
+          width: `${newsData.length * 100}vw`,
+          transform: `translate3d(${dragX}px, 0, 0) translateX(${-currentIndex * 100}vw)`,
+          transition: isDragging ? "none" : "transform 300ms cubic-bezier(0.22, 1, 0.36, 1)",
+        }}
+      >
+        {newsData.map((article, index) => (
+          <div
+            key={article.id}
+            className="h-[100dvh] w-screen shrink-0 overflow-hidden"
+            data-article-id={article.id}
+            data-active={index === currentIndex ? "true" : "false"}
+            inert={index !== currentIndex}
+            style={{ pointerEvents: index === currentIndex ? "auto" : "none" }}
+          >
+            <PageCard
+              article={article}
+              isActive={index === currentIndex}
+              edition={edition}
+              handlePlay={handlePlay}
+              handleReaction={handleReactionFn}
+              layout="mobile"
+              articleNumber={index + 1}
+              totalArticles={newsData.length}
+              shareUrl={mobileArticleUrl(article.id)}
+              onClose={() => setActiveNav("home")}
+              isAudioActive={audioArticleId === article.id}
+              isAudioLoading={audioArticleId === article.id && audioIsLoading}
+              isAudioPlaying={audioArticleId === article.id && audioIsPlaying}
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="pointer-events-none fixed bottom-[calc(0.85rem+env(safe-area-inset-bottom))] left-1/2 z-[4] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1.5 shadow-lg backdrop-blur">
+        {newsData.slice(Math.max(0, currentIndex - 2), Math.min(newsData.length, currentIndex + 3)).map((article) => {
+          const index = newsData.findIndex((item) => item.id === article.id);
+          return (
+            <span
+              key={article.id}
+              className="block h-1.5 rounded-full"
+              style={{
+                width: index === currentIndex ? 18 : 6,
+                background: index === currentIndex ? edition.accent : "rgba(80,70,60,0.24)",
+                transition: "width 300ms ease, background 300ms ease",
+              }}
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 const NewspaperSpread = memo(function NewspaperSpread({
   spreadIndex, turnDir, leftArticle, rightArticle,
@@ -444,7 +859,7 @@ const NewspaperSpread = memo(function NewspaperSpread({
   isLeftActive: boolean;
   isRightActive: boolean;
   edition: ReturnType<typeof getCurrentEdition>;
-  handlePlay: (item: NewsItem) => void;
+  handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
   handleReactionFn: (articleId: string, reaction: ReactionType) => void;
 }) {
   if (!leftArticle) return null;
@@ -460,7 +875,14 @@ const NewspaperSpread = memo(function NewspaperSpread({
         exit="exit"
         transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
         className="flex items-start justify-center gap-0"
-        style={{ width: "88vw", maxWidth: "1100px", perspective: "2000px" }}
+        style={{
+          width: "88vw",
+          maxWidth: "1100px",
+          perspective: "1200px",
+          transformStyle: "preserve-3d",
+          backfaceVisibility: "hidden",
+          willChange: "transform",
+        }}
       >
         <div className="flex-1 min-w-0 max-w-[50%]">
           <PageCard
@@ -507,45 +929,97 @@ function CoverPageComponent({ edition, today, newsData, handleOpen }: {
   newsData: NewsItem[];
   handleOpen: () => void;
 }) {
+  const { language, t, category: translateCategory } = useLanguage();
+  const leadArticle = newsData[0];
+  const headline = getArticleHeadlineText(leadArticle, language);
+  const summary = truncateAtSentence(getArticleDisplayText(leadArticle, language), 170);
+  const categoryLabel = translateCategory(leadArticle.category);
+  const sourceLabel = leadArticle.source || t("common.news");
+
   return (
-    <div className="relative w-[520px] h-[700px] rounded-[1px] overflow-hidden"
-      style={{ background: "#ffffff", boxShadow: "0 20px 100px rgba(0,0,0,0.4), 0 8px 32px rgba(0,0,0,0.2)" }}>
+    <div className="relative h-[720px] w-[560px] overflow-hidden rounded-[2px]"
+      style={{
+        background: "linear-gradient(180deg, #fffdf8 0%, #fbf6ed 56%, #f5eadc 100%)",
+        boxShadow: "0 26px 110px rgba(0,0,0,0.34), 0 10px 34px rgba(56,39,25,0.18)",
+      }}>
       <PaperTexture />
-      <div className="absolute inset-0" style={{ zIndex: 1 }}>
-        <div className="text-center pt-10 pb-3 px-10">
-          <p className="text-[8px] tracking-[4px] uppercase font-medium" style={{ color: edition.accent }}>{edition.labelTa}</p>
-          <h1 className="text-5xl font-black tracking-tight mt-1" style={{ color: "#1a1a1a", fontFamily: "Georgia, serif", letterSpacing: "-1px" }}>Kural</h1>
-          <p className="text-[10px] italic mt-0.5 tracking-[2px] uppercase" style={{ color: "#888" }}>AI-Powered Tamil Voice News</p>
-          <div className="h-[1.5px] w-16 mx-auto mt-2" style={{ background: edition.accent }} />
-          <p className="text-[7px] mt-1 tracking-[1px]" style={{ color: "#bbb" }}>{today}</p>
-        </div>
-        <div className="mx-7 mb-3">
-          <div className="relative w-full overflow-hidden">
-            <NewspaperThumbnail article={newsData[0]} isActive={false} aspectRatio="21/9" showCategoryLabel editionAccent={edition.accent} />
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          zIndex: 0,
+          background: `
+            radial-gradient(circle at 16% 8%, ${edition.accent}12, transparent 28%),
+            linear-gradient(90deg, rgba(64,43,25,0.03), transparent 22%, transparent 78%, rgba(64,43,25,0.04))
+          `,
+        }}
+      />
+      <div className="absolute inset-0 flex flex-col" style={{ zIndex: 1 }}>
+        <header className="px-10 pb-4 pt-9 text-center">
+          <p className="text-[8px] font-black uppercase tracking-[4px]" style={{ color: edition.accent }}>{edition.labelTa}</p>
+          <h1 className="mt-1 text-6xl font-black leading-none tracking-tight" style={{ color: "#181612", fontFamily: "Georgia, serif", letterSpacing: "-1.5px" }}>Kural</h1>
+          <p className="mt-2 text-[10px] font-semibold uppercase tracking-[2px]" style={{ color: "#8b8277" }}>{t("newspaper.aiPowered")}</p>
+          <div className="mx-auto mt-3 h-[1.5px] w-28" style={{ background: `linear-gradient(90deg, transparent, ${edition.accent}, transparent)` }} />
+          <p className="mt-2 text-[8px] font-semibold tracking-[1px]" style={{ color: "#a1988e" }}>{today}</p>
+        </header>
+
+        <main className="mx-10 flex min-h-0 flex-1 flex-col">
+          <div className="mb-3 flex items-center justify-between gap-3 border-y py-2" style={{ borderColor: "#e8ddcd" }}>
+            <span className="rounded-sm px-2 py-1 text-[8px] font-black uppercase tracking-[0.14em] text-white" style={{ background: edition.accent }}>
+              {categoryLabel}
+            </span>
+            <span className="truncate text-[8px] font-bold uppercase tracking-[0.14em]" style={{ color: "#8e8377" }}>
+              {sourceLabel}
+            </span>
           </div>
-          <h2 className="text-sm font-bold mt-2 leading-snug line-clamp-2" style={{ color: "#1a1a1a" }}>{newsData[0].headline}</h2>
-          <p className="text-[9px] mt-1 leading-relaxed line-clamp-2" style={{ color: "#555" }}>{newsData[0].summary}</p>
-        </div>
-        <div className="absolute bottom-10 left-0 right-0 flex items-center justify-center">
-          <motion.button onClick={handleOpen}
-            className="relative flex items-center gap-3 px-7 py-3.5 cursor-pointer"
-            style={{ background: "#1a1a1a", border: "1px solid rgba(255,255,255,0.15)", boxShadow: "0 8px 32px rgba(0,0,0,0.3)" }}
-            whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }}>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={edition.accent} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2" />
-              <path d="M18 14h-8" /><path d="M15 18h-5" /><path d="M10 6h8v4h-8V6Z" />
-            </svg>
-            <div className="flex flex-col items-start">
-              <span className="text-[13px] font-bold text-white tracking-wide">செய்தித்தாளை திறக்க</span>
-              <span className="text-[9px] text-white/40 tracking-[1.5px] uppercase font-medium">Open Newspaper</span>
+
+          <div className="relative overflow-hidden rounded-md shadow-sm">
+            <NewspaperThumbnail article={leadArticle} isActive={false} aspectRatio="16/8.6" showCategoryLabel editionAccent={edition.accent} />
+            <div
+              className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 px-4 pb-3 pt-10"
+              style={{ background: "linear-gradient(180deg, transparent, rgba(20,18,15,0.26))" }}
+            >
+              <span className="rounded-full bg-white/85 px-2.5 py-1 text-[8px] font-black uppercase tracking-[0.12em]" style={{ color: edition.accent }}>
+                {t("home.breaking")}
+              </span>
+              <span className="rounded-full bg-black/45 px-2.5 py-1 text-[8px] font-bold text-white">
+                {readingTimeFor(getArticleContentText(leadArticle, language), language)}
+              </span>
             </div>
+          </div>
+
+          <section className="mt-4 rounded-md border px-5 py-4" style={{ borderColor: "#eadfce", background: "rgba(255,255,255,0.46)" }}>
+            <h2 className="text-[26px] font-black leading-[1.12] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+              {headline}
+            </h2>
+            <p className="mt-3 text-[12px] font-semibold leading-relaxed line-clamp-3" style={{ color: "#5f574f" }}>
+              {summary}
+            </p>
+          </section>
+        </main>
+
+        <div className="shrink-0 px-10 pb-4 pt-3">
+          <motion.button
+            onClick={handleOpen}
+            className="relative mx-auto flex min-h-12 items-center gap-3 rounded-full px-7 py-3 cursor-pointer"
+            style={{ background: edition.accent, border: "1px solid rgba(255,255,255,0.32)", boxShadow: `0 12px 30px ${edition.accent}32` }}
+            whileHover={{ scale: 1.04, y: -1 }}
+            whileTap={{ scale: 0.96 }}
+          >
+            <span className="grid h-8 w-8 place-items-center rounded-full bg-white/18 text-white">
+              <Newspaper size={17} />
+            </span>
+            <span className="flex flex-col items-start">
+              <span className="text-[13px] font-black leading-none text-white tracking-wide">{t("common.openArticle")}</span>
+              <span className="mt-1 text-[9px] text-white/72 tracking-[1.5px] uppercase font-medium">{t("nav.newspaper")}</span>
+            </span>
           </motion.button>
         </div>
-        <div className="absolute bottom-0 left-0 right-0 flex items-center h-7 px-4" style={{ background: "var(--color-breaking)" }}>
-          <span className="flex items-center gap-1.5 text-white text-[9px] font-bold uppercase tracking-[1px]">
-            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse-dot" /> Breaking News
+
+        <div className="flex h-7 shrink-0 items-center px-4" style={{ background: "#2d251e" }}>
+          <span className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[1px]" style={{ color: "#f7d7a6" }}>
+            <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse-dot" /> {t("home.breaking")}
           </span>
-          <span className="ml-3 text-white/80 text-[8px] truncate">{newsData[0].headline}</span>
+          <span className="ml-3 truncate text-[8px] text-white/78">{headline}</span>
         </div>
       </div>
     </div>
@@ -559,36 +1033,62 @@ function FoldedNewspaperComponent({ edition, today, newsData, handleFoldedClick,
   handleFoldedClick: () => void;
   zoomComplete: boolean;
 }) {
+  const { language, t, category: translateCategory } = useLanguage();
+  const leadArticle = newsData[0];
+  const headline = getArticleHeadlineText(leadArticle, language);
+  const summary = truncateAtSentence(getArticleDisplayText(leadArticle, language), 150);
+
   return (
-    <motion.div className="relative cursor-pointer"
-      style={{ perspective: "800px", transformStyle: "preserve-3d" }}
+    <motion.div className="relative flex cursor-pointer flex-col items-center"
+      style={{ perspective: "1200px", transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}
       onClick={handleFoldedClick}>
       <div className="relative"
-        style={{ width: "280px", height: "380px", transform: "perspective(800px) rotateX(16deg)", transformStyle: "preserve-3d" }}>
+        style={{ width: "360px", height: "500px", transform: "perspective(1200px) rotateX(10deg)", transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}>
         <div className="absolute inset-0 rounded-sm overflow-hidden"
-          style={{ background: "#ffffff", boxShadow: "0 12px 50px rgba(0,0,0,0.4), 0 4px 16px rgba(0,0,0,0.2)" }}>
+          style={{
+            background: "linear-gradient(180deg, #fffdf8 0%, #fbf7ef 100%)",
+            boxShadow: "0 22px 80px rgba(0,0,0,0.42), 0 8px 24px rgba(0,0,0,0.22)",
+          }}>
           <PaperTexture />
           <div className="absolute inset-0 z-1 flex flex-col">
-            <div className="flex-1 px-5 pt-5 pb-3 flex flex-col">
+            <div className="px-7 pb-4 pt-7">
               <div className="text-center">
-                <p className="text-[6px] tracking-[3px] uppercase font-medium" style={{ color: edition.accent }}>{edition.labelTa}</p>
-                <h2 className="text-xl font-black tracking-tight mt-0.5" style={{ color: "#1a1a1a", fontFamily: "Georgia, serif" }}>Kural</h2>
-                <p className="text-[6px] italic mt-0.5 tracking-[1px] uppercase" style={{ color: "#888" }}>AI-Powered Tamil Voice News</p>
-                <p className="text-[5px] mt-0.5" style={{ color: "#aaa" }}>{today}</p>
+                <p className="text-[7px] font-black uppercase tracking-[3.2px]" style={{ color: edition.accent }}>{edition.labelTa}</p>
+                <h2 className="mt-1 text-4xl font-black leading-none tracking-tight" style={{ color: "#191713", fontFamily: "Georgia, serif" }}>Kural</h2>
+                <p className="mt-1 text-[8px] font-semibold uppercase tracking-[2px]" style={{ color: "#8b8277" }}>{t("newspaper.aiPowered")}</p>
+                <p className="mt-1 text-[8px] font-medium" style={{ color: "#a1988e" }}>{today}</p>
               </div>
             </div>
-            <div className="h-[1px] mx-5" style={{ background: "linear-gradient(90deg, transparent, rgba(0,0,0,0.08), rgba(0,0,0,0.12), rgba(0,0,0,0.08), transparent)" }} />
-            <div className="flex-1 px-5 pt-3 pb-5">
-              <div className="w-full overflow-hidden rounded-sm">
-                <NewspaperThumbnail article={newsData[0]} isActive={false} />
+            <div className="mx-7 h-[1px]" style={{ background: "linear-gradient(90deg, transparent, rgba(61,48,36,0.12), rgba(61,48,36,0.18), rgba(61,48,36,0.12), transparent)" }} />
+            <div className="px-7 pb-7 pt-4">
+              <div className="flex items-center justify-between gap-3 pb-3">
+                <span className="rounded-sm px-2 py-1 text-[8px] font-black uppercase tracking-[0.12em] text-white" style={{ background: edition.accent }}>
+                  {translateCategory(leadArticle.category)}
+                </span>
+                <span className="text-[8px] font-bold uppercase tracking-[0.16em]" style={{ color: "#9a8f82" }}>
+                  {newsData.length} {t("newspaper.articles")}
+                </span>
               </div>
-              <p className="text-[9px] font-bold mt-1.5 leading-snug line-clamp-2" style={{ color: "#1a1a1a" }}>
-                {newsData[0].headline}
+              <div className="w-full overflow-hidden rounded-md shadow-sm">
+                <NewspaperThumbnail article={leadArticle} isActive={false} aspectRatio="16/9" />
+              </div>
+              <h2 className="mt-4 text-[18px] font-black leading-[1.18] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+                {headline}
+              </h2>
+              <p className="mt-2 text-[10px] font-semibold leading-relaxed line-clamp-3" style={{ color: "#655d54" }}>
+                {summary}
               </p>
-              <p className="text-[7px] mt-0.5" style={{ color: "#666" }}>{newsData[0].summary?.slice(0, 60)}...</p>
+              <div className="mt-4 flex items-center justify-between border-t pt-3" style={{ borderColor: "#ebe2d4" }}>
+                <span className="truncate text-[8px] font-bold uppercase tracking-[0.14em]" style={{ color: "#8e8377" }}>
+                  {leadArticle.source || t("common.news")}
+                </span>
+                <span className="text-[8px] font-bold uppercase tracking-[0.14em]" style={{ color: edition.accent }}>
+                  {t("home.breaking")}
+                </span>
+              </div>
             </div>
             <div className="absolute left-4 right-4 top-1/2 h-[1px] pointer-events-none"
-              style={{ background: "linear-gradient(90deg, transparent, rgba(0,0,0,0.06), rgba(0,0,0,0.1), rgba(0,0,0,0.06), transparent)" }} />
+              style={{ background: "linear-gradient(90deg, transparent, rgba(61,48,36,0.04), rgba(61,48,36,0.08), rgba(61,48,36,0.04), transparent)" }} />
           </div>
         </div>
       </div>
@@ -597,9 +1097,9 @@ function FoldedNewspaperComponent({ edition, today, newsData, handleFoldedClick,
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.5, duration: 0.6 }}
-          className="absolute -bottom-20 left-1/2 -translate-x-1/2 flex flex-col items-center gap-2">
+          className="mt-6 flex flex-col items-center gap-2">
           <motion.div animate={{ y: [0, -4, 0] }} transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(0,0,0,0.2)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.58)" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M18 12.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v0" />
               <path d="M14 10V4a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v6" />
               <path d="M10 10.5V6a2 2 0 0 0-2-2v0a2 2 0 0 0-2 2v8" />
@@ -612,13 +1112,13 @@ function FoldedNewspaperComponent({ edition, today, newsData, handleFoldedClick,
               event.stopPropagation();
               handleFoldedClick();
             }}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-full text-[11px] font-bold tracking-wide shadow-lg cursor-pointer"
-            style={{ background: edition.accent, color: "#fff", boxShadow: `0 12px 34px ${edition.accent}40` }}
+            className="flex items-center gap-2 rounded-full px-6 py-3 text-[12px] font-black tracking-wide shadow-lg cursor-pointer"
+            style={{ background: edition.accent, color: "#fff", boxShadow: `0 12px 34px ${edition.accent}38` }}
           >
             <Newspaper size={14} />
-            Open Newspaper
+            {t("newspaper.open")}
           </button>
-          <span className="text-[9px] font-medium tracking-[1.8px] uppercase" style={{ color: "rgba(255,255,255,0.35)" }}>Tap paper or press open</span>
+          <span className="text-[10px] font-semibold tracking-[1.8px] uppercase" style={{ color: "rgba(255,255,255,0.62)" }}>{t("newspaper.tapPaperOrOpen")}</span>
         </motion.div>
       )}
     </motion.div>
@@ -643,9 +1143,11 @@ export default function NewspaperView() {
   const pauseNews = useAudioStore(s => s.pause);
   const resumeNews = useAudioStore(s => s.play);
   const stopNews = useAudioStore(s => s.reset);
+  const setAudioLanguage = useAudioStore(s => s.setLanguage);
   const setReaction = useAppStore(s => s.setReaction);
   const removeReaction = useAppStore(s => s.removeReaction);
   const getUserReaction = useAppStore(s => s.getUserReaction);
+  const { language, t, date } = useLanguage();
   const setActiveNav = useAppStore(s => s.setActiveNav);
 
   const currentUser = useUserStore(s => s.currentUser);
@@ -682,11 +1184,12 @@ export default function NewspaperView() {
 
   useEffect(() => {
     void fetchLatestNews();
-  }, [fetchLatestNews]);
+  }, [fetchLatestNews, language]);
 
   useEffect(() => {
     if (manualSpreadIndex >= totalSpreads) {
-      setManualSpreadIndex(Math.max(0, totalSpreads - 1));
+      const nextIndex = Math.max(0, totalSpreads - 1);
+      queueMicrotask(() => setManualSpreadIndex(nextIndex));
     }
   }, [manualSpreadIndex, totalSpreads]);
 
@@ -749,9 +1252,10 @@ export default function NewspaperView() {
     setTimeout(() => setIsTurning(false), 600);
   }, [isTurning, newspaperView, isNewspaperAudioMode, engineCurrentIndex, newsData.length, nextNews, prevNews, manualSpreadIndex, totalSpreads]);
 
-  const today = new Date().toLocaleDateString("ta-IN", { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+  const today = date(new Date(), { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
-  const handlePlay = useCallback((item: NewsItem) => {
+  const handlePlay = useCallback((item: NewsItem, itemLanguage: "ta" | "en" = language) => {
+    setAudioLanguage(itemLanguage);
     playNews({
       id: item.id, headline: item.headline, englishHeadline: item.englishHeadline, imageUrl: item.imageUrl,
       tamilSummary: item.tamilSummary, englishSummary: item.englishSummary,
@@ -764,7 +1268,7 @@ export default function NewspaperView() {
       source: n.source, sourceUrl: n.sourceUrl, category: n.category, publishedAt: n.publishedAt,
     })));
     setNewspaperAudioMode(true);
-  }, [newsData, playNews, setNewspaperAudioMode]);
+  }, [language, newsData, playNews, setAudioLanguage, setNewspaperAudioMode]);
 
   const handleReactionFn = useCallback((articleId: string, reaction: ReactionType) => {
     const active = getUserReaction(articleId, username);
@@ -864,7 +1368,7 @@ export default function NewspaperView() {
           <div className="flex-1 flex items-center justify-center relative z-[6]">
             <AnimatePresence mode="wait">
               <motion.div key="folded-scene"
-                exit={{ y: -80, scale: 1.1, opacity: 0, transition: { duration: 0.8, ease: [0.22, 1, 0.36, 1] } }}
+                exit={{ y: -80, scale: 1.1, opacity: 0, transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] } }}
                 className="flex flex-col items-center">
                 <motion.div
                   initial={{ y: 250, opacity: 0, rotateX: 30, scale: 0.85 }}
@@ -872,14 +1376,15 @@ export default function NewspaperView() {
                     y: [250, 0, -8, -3, 0], opacity: [0, 1, 1, 1, 1],
                     rotateX: [30, 18, 15, 16, 16], scale: [0.85, 1.02, 0.99, 1.005, 1],
                   }}
-                  transition={{ duration: 1.4, times: [0, 0.6, 0.75, 0.88, 1], ease: [0.12, 0.75, 0.25, 1] }}
+                  transition={{ duration: 0.64, times: [0, 0.54, 0.72, 0.9, 1], ease: [0.12, 0.75, 0.25, 1] }}
                   onAnimationComplete={() => setZoomComplete(true)}
-                  className="relative">
+                  className="relative"
+                  style={{ perspective: "1200px", transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}>
                   <motion.div
                     className="absolute -bottom-5 left-[-10%] right-[-10%] h-8 rounded-full z-[-1]"
                     initial={{ opacity: 0, scale: 0.6 }}
                     animate={{ opacity: 1, scale: 1 }}
-                    transition={{ duration: 0.8, delay: 0.25, ease: "easeOut" }}
+                    transition={{ duration: 0.52, delay: 0.08, ease: "easeOut" }}
                     style={{ background: "radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.35) 0%, rgba(0,0,0,0.12) 50%, transparent 75%)" }}
                   />
                   <motion.div
@@ -887,25 +1392,6 @@ export default function NewspaperView() {
                     <FoldedNewspaperComponent edition={edition} today={today} newsData={newsData} handleFoldedClick={handleFoldedClick} zoomComplete={zoomComplete} />
                   </motion.div>
                 </motion.div>
-                {zoomComplete && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.4, duration: 0.6, ease: "easeOut" }}
-                    className="flex flex-col items-center gap-1.5 mt-8">
-                    <div className="flex items-center gap-4">
-                      <div className="w-20 h-[1px]" style={{ background: "linear-gradient(90deg, transparent, rgba(255,255,255,0.15))" }} />
-                      <motion.span
-                        className="text-[9px] font-semibold tracking-[3px] uppercase whitespace-nowrap"
-                        style={{ color: "rgba(255,255,255,0.35)" }}
-                        animate={{ opacity: [0.3, 0.55, 0.3] }}
-                        transition={{ duration: 2.5, repeat: Infinity, ease: "easeInOut" }}>
-                        Tap to Open Today&apos;s Edition
-                      </motion.span>
-                      <div className="w-20 h-[1px]" style={{ background: "linear-gradient(270deg, transparent, rgba(255,255,255,0.15))" }} />
-                    </div>
-                  </motion.div>
-                )}
               </motion.div>
             </AnimatePresence>
           </div>
@@ -925,11 +1411,9 @@ export default function NewspaperView() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.2 }}>
             <div className="absolute -bottom-6 left-[-8%] right-[-8%] h-12 rounded-full blur-2xl bg-black/20" />
-            <motion.div
-              animate={{ rotateX: [0, -2, 0], rotateY: [0, -1, 0], y: [0, -4, 0] }}
-              transition={{ duration: 5, repeat: Infinity, ease: "easeInOut" }}>
+            <div style={{ perspective: "1200px", transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}>
               <CoverPageComponent edition={edition} today={today} newsData={newsData} handleOpen={handleOpen} />
-            </motion.div>
+            </div>
           </motion.div>
           <motion.button onClick={() => { setCinematicPhase("folded"); setZoomComplete(true); }}
             className="absolute top-5 right-16 z-50 w-9 h-9 rounded-full flex items-center justify-center bg-white/80 border border-border cursor-pointer"
@@ -951,6 +1435,7 @@ export default function NewspaperView() {
           <motion.div className="relative"
             initial={isOpening ? { scale: 0.5, opacity: 0, y: 100, rotateX: 18, rotateY: -6 } : { scale: 1, opacity: 1, y: 0, rotateX: 0, rotateY: 0 }}
             animate={isOpening ? { scale: 1, opacity: 1, y: 0, rotateX: 0, rotateY: 0 } : { scale: 0.35, opacity: 0, y: 80, rotateX: 15, rotateY: -5 }}
+            style={{ perspective: "1200px", transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
             transition={{ duration: isOpening ? OPEN_DURATION / 1000 : CLOSE_DURATION / 1000, ease: [0.22, 1, 0.36, 1] }}>
             <motion.div
               className="absolute left-[-10%] right-[-10%] h-16 rounded-full blur-3xl bg-black/20 pointer-events-none"
@@ -958,6 +1443,7 @@ export default function NewspaperView() {
               transition={{ duration: isOpening ? OPEN_DURATION / 1000 : CLOSE_DURATION / 1000, ease: [0.22, 1, 0.36, 1], times: isOpening ? [0, 0.25, 0.5, 1] : [0, 0.5, 1] }} />
             <motion.div className="relative"
               animate={isOpening ? { rotateX: [0, -16, -8, -3, 0], rotateY: [0, -10, -5, -2, 0], y: [0, -45, -18, -6, 0] } : { rotateX: [0, 4, 10, 16], rotateY: [0, 4, 8, 10], y: [0, 12, 30, 50] }}
+              style={{ transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
               transition={{ duration: isOpening ? OPEN_DURATION / 1000 : CLOSE_DURATION / 1000, ease: [0.22, 1, 0.36, 1], times: isOpening ? [0, 0.2, 0.45, 0.7, 1] : [0, 0.3, 0.6, 1] }}>
               <div className="relative w-[520px] h-[700px] rounded-[1px] overflow-hidden"
                 style={{ background: "#ffffff", boxShadow: "0 20px 100px rgba(0,0,0,0.4), 0 8px 32px rgba(0,0,0,0.2)" }}>
@@ -965,7 +1451,7 @@ export default function NewspaperView() {
                 <div className="px-8 pt-8 pb-4 text-center" style={{ zIndex: 1, position: "relative" }}>
                   <p className="text-[8px] tracking-[4px] uppercase font-medium" style={{ color: edition.accent }}>{edition.labelTa}</p>
                   <h1 className="text-5xl font-black tracking-tight mt-1" style={{ color: "#1a1a1a", fontFamily: "Georgia, serif" }}>Kural</h1>
-                  <p className="text-[10px] italic mt-0.5 tracking-[2px] uppercase" style={{ color: "#888" }}>AI-Powered Tamil Voice News</p>
+                  <p className="text-[10px] italic mt-0.5 tracking-[2px] uppercase" style={{ color: "#888" }}>{t("newspaper.aiPowered")}</p>
                   <div className="h-[1.5px] w-16 mx-auto mt-2" style={{ background: edition.accent }} />
                 </div>
                 <div className="absolute bottom-6 left-0 right-0 flex items-center justify-center">
@@ -976,16 +1462,16 @@ export default function NewspaperView() {
               </div>
               {isOpening && (
                 <>
-                  <motion.div className="absolute top-0 left-0" style={{ width: "260px", height: "100%", transformOrigin: "right center", zIndex: 2 }}
-                    initial={{ rotateY: 0 }} animate={{ rotateY: -180, transition: { duration: 1.2, delay: 0.4, ease: [0.12, 0.75, 0.25, 1] } }}>
+                  <motion.div className="absolute top-0 left-0" style={{ width: "260px", height: "100%", transformOrigin: "right center", zIndex: 2, transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
+                    initial={{ rotateY: 0 }} animate={{ rotateY: -180, transition: { duration: 0.62, delay: 0.08, ease: [0.12, 0.75, 0.25, 1] } }}>
                     <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, #ffffff 0%, #f8f8f4 50%, #f5f5ef 100%)" }} />
                     <div className="absolute inset-y-0 right-0 w-[3px]" style={{ background: "linear-gradient(90deg, rgba(0,0,0,0.04), rgba(0,0,0,0.12) 40%, rgba(0,0,0,0.15) 100%)" }} />
                     <div className="absolute inset-y-0 right-0 w-8" style={{ background: "linear-gradient(90deg, transparent, rgba(0,0,0,0.05) 40%, rgba(0,0,0,0.12) 100%)" }} />
                   </motion.div>
-                  <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 z-10" style={{ width: "10px", background: "linear-gradient(90deg, rgba(0,0,0,0.15), rgba(0,0,0,0.03) 25%, rgba(0,0,0,0.01) 50%, rgba(0,0,0,0.03) 75%, rgba(0,0,0,0.15))" }}
-                    initial={{ opacity: 0, scaleY: 0.4 }} animate={{ opacity: 1, scaleY: 1 }} transition={{ duration: 0.7, delay: 0.7, ease: [0.22, 1, 0.36, 1] }} />
-                  <motion.div className="absolute top-0 right-0" style={{ width: "260px", height: "100%", transformOrigin: "left center", zIndex: 2 }}
-                    initial={{ rotateY: 0 }} animate={{ rotateY: 180, transition: { duration: 1.2, delay: 0.4, ease: [0.12, 0.75, 0.25, 1] } }}>
+                  <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 z-10" style={{ width: "10px", background: "linear-gradient(90deg, rgba(0,0,0,0.15), rgba(0,0,0,0.03) 25%, rgba(0,0,0,0.01) 50%, rgba(0,0,0,0.03) 75%, rgba(0,0,0,0.15))", transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}
+                    initial={{ opacity: 0, scaleY: 0.4 }} animate={{ opacity: 1, scaleY: 1 }} transition={{ duration: 0.48, delay: 0.12, ease: [0.22, 1, 0.36, 1] }} />
+                  <motion.div className="absolute top-0 right-0" style={{ width: "260px", height: "100%", transformOrigin: "left center", zIndex: 2, transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
+                    initial={{ rotateY: 0 }} animate={{ rotateY: 180, transition: { duration: 0.62, delay: 0.08, ease: [0.12, 0.75, 0.25, 1] } }}>
                     <div className="absolute inset-0" style={{ background: "linear-gradient(270deg, #ffffff 0%, #f8f8f4 50%, #f5f5ef 100%)" }} />
                     <div className="absolute inset-y-0 left-0 w-[3px]" style={{ background: "linear-gradient(270deg, rgba(0,0,0,0.04), rgba(0,0,0,0.12) 40%, rgba(0,0,0,0.15) 100%)" }} />
                     <div className="absolute inset-y-0 left-0 w-8" style={{ background: "linear-gradient(270deg, transparent, rgba(0,0,0,0.05) 40%, rgba(0,0,0,0.12) 100%)" }} />
@@ -994,14 +1480,14 @@ export default function NewspaperView() {
               )}
               {isClosing && (
                 <>
-                  <motion.div className="absolute top-0 left-0 z-2" style={{ width: "260px", height: "100%", transformOrigin: "right center" }}
-                    initial={{ rotateY: -180 }} animate={{ rotateY: 0, transition: { duration: 0.6, delay: 0.05, ease: [0.4, 0, 0.6, 1] } }}>
+                  <motion.div className="absolute top-0 left-0 z-2" style={{ width: "260px", height: "100%", transformOrigin: "right center", transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
+                    initial={{ rotateY: -180 }} animate={{ rotateY: 0, transition: { duration: 0.52, delay: 0.02, ease: [0.4, 0, 0.6, 1] } }}>
                     <div className="absolute inset-0" style={{ background: "linear-gradient(90deg, #ffffff 0%, #f5f5ef 100%)" }} />
                   </motion.div>
-                  <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 z-10" style={{ width: "6px", background: "linear-gradient(90deg, rgba(0,0,0,0.12), rgba(0,0,0,0.03), rgba(0,0,0,0.12))" }}
-                    initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.3, delay: 0.3 }} />
-                  <motion.div className="absolute top-0 right-0 z-2" style={{ width: "260px", height: "100%", transformOrigin: "left center" }}
-                    initial={{ rotateY: 180 }} animate={{ rotateY: 0, transition: { duration: 0.6, delay: 0.05, ease: [0.4, 0, 0.6, 1] } }}>
+                  <motion.div className="absolute top-0 bottom-0 left-1/2 -translate-x-1/2 z-10" style={{ width: "6px", background: "linear-gradient(90deg, rgba(0,0,0,0.12), rgba(0,0,0,0.03), rgba(0,0,0,0.12))", transformStyle: "preserve-3d", backfaceVisibility: "hidden" }}
+                    initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.42, delay: 0.04 }} />
+                  <motion.div className="absolute top-0 right-0 z-2" style={{ width: "260px", height: "100%", transformOrigin: "left center", transformStyle: "preserve-3d", backfaceVisibility: "hidden", willChange: "transform" }}
+                    initial={{ rotateY: 180 }} animate={{ rotateY: 0, transition: { duration: 0.52, delay: 0.02, ease: [0.4, 0, 0.6, 1] } }}>
                     <div className="absolute inset-0" style={{ background: "linear-gradient(270deg, #ffffff 0%, #f5f5ef 100%)" }} />
                   </motion.div>
                 </>
@@ -1048,10 +1534,10 @@ export default function NewspaperView() {
                 initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
                 className="text-sm font-bold tracking-wide" style={{ color: edition.accent }}>
-                Spread {spreadIndex + 1} of {totalSpreads}
+                {t("newspaper.spread")} {spreadIndex + 1} / {totalSpreads}
               </motion.span>
               <span className="text-[8px] font-medium mt-0.5" style={{ color: `${edition.accent}99` }}>
-                Articles {leftArticleNum}–{rightArticleNum}
+                {t("newspaper.articles")} {leftArticleNum}–{rightArticleNum}
               </span>
               <span className="text-[7px] font-semibold tracking-[1.5px] uppercase mt-1" style={{ color: `${edition.accent}77` }}>
                 {edition.labelTa}

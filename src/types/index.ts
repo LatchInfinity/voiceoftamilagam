@@ -27,6 +27,7 @@ export interface NewsItem {
   summary: string;
   tamilSummary: string;
   englishSummary: string;
+  englishContent?: string;
   content: string;
   source: string;
   sourceUrl: string;
@@ -164,8 +165,9 @@ export interface UserProfile {
   id: string;
   username: string;
   email: string;
-  password: string;
+  passwordHash: string;
   profileImage: string;
+  language?: "ta" | "en";
   createdAt: number;
   streak: StreakData;
   rewards: RewardData;

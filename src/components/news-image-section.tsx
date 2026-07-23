@@ -1,13 +1,15 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ComponentType, type CSSProperties } from "react";
+import { useMemo, useRef, type ComponentType, type CSSProperties } from "react";
 import {
   Play, Newspaper, Landmark, TrainFront, BriefcaseBusiness, Trophy,
   Sprout, CloudRain, GraduationCap, Cpu, ShieldAlert, Building2, Megaphone,
   CarFront, Siren, FlaskConical, TestTubeDiagonal, CloudRainWind,
 } from "lucide-react";
-import { getCategoryEmoji, getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { getCategoryEmoji } from "@/lib/category-images";
+import { getCategoryGradient } from "@/lib/category-gradients";
 import { resolveNewsAnimationScene, type NewsAnimationScene } from "@/lib/news-animation";
 import { VIDEO_DURATION_SECONDS } from "@/lib/news-config";
+import { useLanguage } from "@/components/language-provider";
 
 const BAR_HEIGHTS = [0.3, 0.7, 0.2, 0.9, 0.4];
 
@@ -66,6 +68,8 @@ function MiniAudioEqualizer({ active }: { active: boolean }) {
 }
 
 export function SceneMotion({ sceneKey, isCurrentlyPlaying }: { sceneKey: string; isCurrentlyPlaying: boolean }) {
+  const { t } = useLanguage();
+
   if (sceneKey === "politics") {
     return (
       <div className={`kural-scene-motion kural-scene-politics ${isCurrentlyPlaying ? "is-active" : ""}`} aria-hidden="true">
@@ -176,7 +180,7 @@ export function SceneMotion({ sceneKey, isCurrentlyPlaying }: { sceneKey: string
   if (sceneKey === "sports") {
     return (
       <div className={`kural-scene-motion kural-scene-sports ${isCurrentlyPlaying ? "is-active" : ""}`} aria-hidden="true">
-        <div className="kural-scoreboard">LIVE</div>
+        <div className="kural-scoreboard">{t("common.live")}</div>
         <Trophy className="kural-trophy" size={58} />
         <span className="kural-ball" />
       </div>
@@ -233,10 +237,6 @@ export default function NewsImageSection({
   headline = "",
   summary = "",
   source = "",
-  aiVideoUrl = "",
-  videoThumbnail = "",
-  imageUrl = "",
-  aiImageUrl = "",
   videoDuration = VIDEO_DURATION_SECONDS,
   animationScene,
   isCurrentlyPlaying,
@@ -245,86 +245,25 @@ export default function NewsImageSection({
   variant = "compact",
 }: NewsImageSectionProps) {
   const frameRef = useRef<HTMLButtonElement | null>(null);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [isVisible, setIsVisible] = useState(false);
-  const [hasLoadedVideo, setHasLoadedVideo] = useState(false);
-  const [canPlayVideo, setCanPlayVideo] = useState(false);
+  const { t, category: translateCategory, date } = useLanguage();
   const emoji = getCategoryEmoji(category);
+  const gradient = useMemo(() => getCategoryGradient(category), [category]);
   const scene = useMemo(() => {
     const key = resolveNewsAnimationScene({ animationScene, category, headline, summary, source });
     return SCENES.find((item) => item.key === key) || DEFAULT_SCENE;
   }, [animationScene, category, headline, summary, source]);
 
   const publishedLabel = useMemo(() => {
-    const date = new Date(publishedAt);
-    if (Number.isNaN(date.getTime())) return publishedAt;
-    return new Intl.DateTimeFormat("ta-IN", {
+    const parsedDate = new Date(publishedAt);
+    if (Number.isNaN(parsedDate.getTime())) return publishedAt;
+    return date(publishedAt, {
       day: "2-digit",
       month: "short",
       hour: "2-digit",
       minute: "2-digit",
-    }).format(date);
-  }, [publishedAt]);
-  const imageCandidates = useMemo(() => {
-    const seen = new Set<string>();
-    return [aiImageUrl, videoThumbnail, imageUrl, getCategoryFallbackImageUrl(category, true)]
-      .map((value) => value.trim())
-      .filter((value) => {
-        if (!value || seen.has(value)) return false;
-        seen.add(value);
-        return true;
-      });
-  }, [aiImageUrl, category, imageUrl, videoThumbnail]);
-  const imageCandidatesKey = imageCandidates.join("|");
-  const [imageIndex, setImageIndex] = useState(0);
-  const posterUrl = imageCandidates[imageIndex] || "";
-  const webmVideoUrl = aiVideoUrl.replace(/\.mp4($|\?)/, ".webm$1");
+    });
+  }, [date, publishedAt]);
   const normalizedVideoDuration = Math.max(1, Math.min(10, videoDuration || VIDEO_DURATION_SECONDS));
-
-  useEffect(() => {
-    setImageIndex(0);
-  }, [imageCandidatesKey]);
-
-  const handleImageError = () => {
-    setImageIndex((current) => current + 1);
-  };
-
-  useEffect(() => {
-    if (!aiVideoUrl) return;
-    const node = frameRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") {
-      setIsVisible(true);
-      setHasLoadedVideo(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(([entry]) => {
-      const visible = entry.isIntersecting && entry.intersectionRatio >= 0.25;
-      setIsVisible(visible);
-      if (visible) setHasLoadedVideo(true);
-    }, { threshold: [0, 0.25, 0.6] });
-
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [aiVideoUrl]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !hasLoadedVideo) return;
-
-    video.load();
-  }, [aiVideoUrl, hasLoadedVideo, webmVideoUrl]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !hasLoadedVideo) return;
-
-    if (isVisible && canPlayVideo) {
-      void video.play().catch(() => undefined);
-    } else {
-      video.pause();
-    }
-  }, [canPlayVideo, hasLoadedVideo, isVisible]);
 
   if (variant === "compact") {
     return (
@@ -334,7 +273,7 @@ export default function NewsImageSection({
             {emoji}
           </div>
           <div className="min-w-0">
-            <span className="text-[11px] font-semibold block leading-tight" style={{ color: "var(--color-accent)" }}>{category}</span>
+            <span className="text-[11px] font-semibold block leading-tight" style={{ color: "var(--color-accent)" }}>{translateCategory(category)}</span>
             <span className="text-[10px] block leading-tight mt-0.5" style={{ color: "var(--color-foreground-secondary)", opacity: 0.6 }}>{publishedLabel}</span>
           </div>
         </div>
@@ -342,12 +281,12 @@ export default function NewsImageSection({
           <MiniAudioEqualizer active={isCurrentlyPlaying} />
           <button
             onClick={onPlay}
-            aria-label={isCurrentlyPlaying ? "Now playing" : "Listen to this news"}
+            aria-label={isCurrentlyPlaying ? t("common.nowPlaying") : t("common.listen")}
             className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-semibold cursor-pointer transition-all duration-150 ease-out hover:scale-[1.03] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             style={{ background: "rgba(0,194,168,0.1)", color: "var(--color-accent)" }}
           >
             <Play size={11} fill="currentColor" color="currentColor" />
-            {isCurrentlyPlaying ? "Playing" : "Listen"}
+            {isCurrentlyPlaying ? t("common.playing") : t("common.listen")}
           </button>
         </div>
       </div>
@@ -355,9 +294,10 @@ export default function NewsImageSection({
   }
 
   const style = {
-    "--thumb-accent": scene.accent,
-    "--thumb-secondary": scene.secondary,
+    "--thumb-accent": gradient.accent || scene.accent,
+    "--thumb-secondary": gradient.secondary || scene.secondary,
     "--kural-video-clip-duration": "5s",
+    background: gradient.background,
   } as CSSProperties;
 
   return (
@@ -365,65 +305,23 @@ export default function NewsImageSection({
       ref={frameRef}
       type="button"
       onClick={onPlay}
-      aria-label={isCurrentlyPlaying ? "Now playing" : "Listen to this news"}
+      aria-label={isCurrentlyPlaying ? t("common.nowPlaying") : t("common.listen")}
       className="relative block aspect-[16/9] w-full overflow-hidden kural-news-thumb kural-news-video-clip cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       style={style}
     >
       <div className="absolute inset-0 kural-thumb-grid" />
-      <div className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${scene.accent}, ${scene.secondary})` }} />
-      {aiVideoUrl ? (
-        <>
-          {posterUrl ? (
-            <img
-              src={posterUrl}
-              alt=""
-              aria-hidden="true"
-              loading="lazy"
-              className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${canPlayVideo ? "opacity-0" : "opacity-100"}`}
-              onError={handleImageError}
-            />
-          ) : (
-            <SceneMotion sceneKey={scene.key} isCurrentlyPlaying={isCurrentlyPlaying} />
-          )}
-          <video
-            ref={videoRef}
-            poster={posterUrl || undefined}
-            muted
-            playsInline
-            loop
-            preload={isVisible ? "metadata" : "none"}
-            aria-hidden="true"
-            onCanPlay={() => setCanPlayVideo(true)}
-            onLoadedData={() => setCanPlayVideo(true)}
-            onError={() => setCanPlayVideo(false)}
-            onTimeUpdate={(event) => {
-              const video = event.currentTarget;
-              if (video.currentTime >= normalizedVideoDuration) {
-                video.currentTime = 0;
-                if (isVisible) void video.play().catch(() => undefined);
-              }
-            }}
-            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${canPlayVideo ? "opacity-100" : "opacity-0"}`}
-          >
-            {hasLoadedVideo && webmVideoUrl !== aiVideoUrl ? <source src={webmVideoUrl} type="video/webm" /> : null}
-            {hasLoadedVideo ? <source src={aiVideoUrl} type="video/mp4" /> : null}
-          </video>
-          <div className="absolute inset-0 bg-gradient-to-t from-black/20 via-transparent to-black/5" aria-hidden="true" />
-        </>
-      ) : (() => {
-        return posterUrl ? (
-          <img
-            src={posterUrl}
-            alt=""
-            aria-hidden="true"
-            loading="lazy"
-            className="absolute inset-0 h-full w-full object-cover"
-            onError={handleImageError}
-          />
-        ) : (
-          <SceneMotion sceneKey={scene.key} isCurrentlyPlaying={isCurrentlyPlaying} />
-        );
-      })()}
+      <div className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${gradient.accent}, ${gradient.secondary})` }} />
+      <div className="absolute left-3 top-3 rounded px-2 py-1 text-[9px] font-black uppercase tracking-[0.08em] text-white shadow-sm" style={{ background: gradient.badge }}>
+        {translateCategory(category)}
+      </div>
+      <div className="absolute right-3 top-3 rounded bg-black/35 px-2 py-1 text-[9px] font-bold text-white">
+        {normalizedVideoDuration} min
+      </div>
+      <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+      <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-white/65 px-2.5 py-1.5 text-[10px] font-bold backdrop-blur-sm" style={{ color: gradient.ink }}>
+        <MiniAudioEqualizer active={isCurrentlyPlaying} />
+        {isCurrentlyPlaying ? t("common.playing") : t("common.listen")}
+      </div>
     </button>
   );
 }

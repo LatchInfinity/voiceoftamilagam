@@ -1,9 +1,12 @@
 "use client";
 import { useState } from "react";
 import { useUserStore } from "@/store/user-store";
+import { useLanguage } from "@/components/language-provider";
+import { knownMessageKey } from "@/lib/i18n";
 
 export default function LoginForm({ onSwitch }: { onSwitch: () => void }) {
   const login = useUserStore((s) => s.login);
+  const { t } = useLanguage();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -12,12 +15,12 @@ export default function LoginForm({ onSwitch }: { onSwitch: () => void }) {
     e.preventDefault();
     setError("");
     if (!email.trim() || !password) {
-      setError("Please fill in all fields");
+      setError(t("auth.fillAllFields"));
       return;
     }
     const result = login(email, password);
     if (!result.success) {
-      setError(result.error || "Login failed");
+      setError(t(knownMessageKey(result.error) || "auth.loginFailed"));
     }
   };
 
@@ -28,13 +31,13 @@ export default function LoginForm({ onSwitch }: { onSwitch: () => void }) {
           <div className="w-12 h-12 rounded bg-accent flex items-center justify-center mx-auto mb-3">
             <span className="text-white text-xl font-black tracking-tight">K</span>
           </div>
-          <h1 className="text-xl font-bold text-foreground">Welcome to Kural</h1>
-          <p className="text-sm text-foreground-secondary/60 mt-1">Sign in to continue</p>
+          <h1 className="text-xl font-bold text-foreground">{t("auth.welcome")}</h1>
+          <p className="text-sm text-foreground-secondary/60 mt-1">{t("auth.signInPrompt")}</p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-foreground-secondary mb-1">Email</label>
+            <label className="block text-xs font-medium text-foreground-secondary mb-1">{t("profile.email")}</label>
             <input
               type="email"
               value={email}
@@ -45,7 +48,7 @@ export default function LoginForm({ onSwitch }: { onSwitch: () => void }) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-foreground-secondary mb-1">Password</label>
+            <label className="block text-xs font-medium text-foreground-secondary mb-1">{t("auth.password")}</label>
             <input
               type="password"
               value={password}
@@ -63,14 +66,14 @@ export default function LoginForm({ onSwitch }: { onSwitch: () => void }) {
             type="submit"
             className="w-full py-2.5 rounded-sm bg-accent text-white text-sm font-semibold hover:bg-accent-soft transition-colors cursor-pointer"
           >
-            Sign In
+            {t("auth.signIn")}
           </button>
         </form>
 
         <p className="text-xs text-foreground-secondary/50 text-center mt-6">
-          Don&apos;t have an account?{" "}
+          {t("auth.noAccountPrompt")}{" "}
           <button onClick={onSwitch} className="text-accent font-semibold hover:underline cursor-pointer">
-            Create one
+            {t("auth.createOne")}
           </button>
         </p>
       </div>

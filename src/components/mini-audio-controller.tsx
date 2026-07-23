@@ -3,8 +3,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ExternalLink, Play, Pause, SkipBack, SkipForward, Maximize2 } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
+import { useLanguage } from "@/components/language-provider";
 
 export default function MiniAudioController() {
+  const { t } = useLanguage();
   const activeNav = useAppStore((s) => s.activeNav);
   const currentItem = useAudioStore((s) => s.currentTrack);
   const isPopupOpen = useAudioStore((s) => s.isPopupOpen);
@@ -47,26 +49,26 @@ export default function MiniAudioController() {
                   {currentItem.title}
                 </p>
                 <p className="text-[8px] text-foreground-secondary/60 mt-0.5">
-                  {isLoading ? "Loading..." : isPlaying ? "Now Playing" : "Paused"}
+                  {isLoading ? t("common.loading") : isPlaying ? t("common.nowPlaying") : t("common.paused")}
                 </p>
               </div>
 
               <div className="flex items-center gap-0.5">
                 <button onClick={(e) => { e.stopPropagation(); prevAudio(); }}
                   className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer"
-                  aria-label="Previous article">
+                  aria-label={t("common.previousArticle")}>
                   <SkipBack size={12} />
                 </button>
 
                 <button onClick={(e) => { e.stopPropagation(); togglePlay(); }}
                   className="p-1.5 rounded-sm bg-accent text-white hover:bg-accent-soft transition-colors cursor-pointer"
-                  aria-label={isPlaying ? "Pause" : "Play"}>
+                  aria-label={isPlaying ? t("common.pauseAudio") : t("common.playAudio")}>
                   {isPlaying ? <Pause size={12} fill="white" /> : <Play size={12} fill="white" />}
                 </button>
 
                 <button onClick={(e) => { e.stopPropagation(); nextAudio(); }}
                   className="p-1 rounded-sm text-foreground-secondary/50 hover:text-foreground transition-colors cursor-pointer"
-                  aria-label="Next article">
+                  aria-label={t("common.nextArticle")}>
                   <SkipForward size={12} />
                 </button>
 
@@ -74,7 +76,7 @@ export default function MiniAudioController() {
 
                 <button onClick={(e) => { e.stopPropagation(); handleExpand(); }}
                   className="p-1 rounded-sm text-foreground-secondary/50 hover:text-accent transition-colors cursor-pointer"
-                  aria-label="Expand full player">
+                  aria-label={t("common.expandPlayer")}>
                   <Maximize2 size={12} />
                 </button>
               </div>
@@ -88,7 +90,7 @@ export default function MiniAudioController() {
                 className="mt-1.5 inline-flex max-w-[240px] items-center gap-1 text-[8px] font-semibold text-foreground-secondary/60 transition-colors hover:text-accent"
               >
                 <ExternalLink size={9} />
-                <span className="truncate">{currentItem.source || "Original source"}</span>
+                <span className="truncate">{currentItem.source || t("common.originalSource")}</span>
               </a>
             )}
           </div>

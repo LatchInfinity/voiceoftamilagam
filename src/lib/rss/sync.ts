@@ -8,6 +8,7 @@ import { NEWS_RETENTION_HOURS } from "@/lib/news-config";
 import { backfillArticleVideos, resolveArticleVideo } from "@/lib/news-video";
 import { getArticleTopicImage } from "@/lib/ai-image-url";
 import { ensureCachedAiImage } from "@/lib/ai-image-cache";
+import { translateArticleToEnglish } from "@/lib/news-translation";
 
 const RSS_SYNC_CONCURRENCY = 4;
 export const RSS_AUTO_SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000;
@@ -163,6 +164,8 @@ function runRetention(db: ReturnType<typeof getDbInstance>): { expired: number; 
 function insertArticle(db: ReturnType<typeof getDbInstance>, article: {
   id: string; title: string; headline: string; summary: string;
   content: string; source: string; sourceUrl: string; sourceGuid: string; sourceLogoUrl: string;
+  englishTitle: string; englishHeadline: string; englishSummary: string; englishContent: string;
+  translationProvider: string; translationUpdatedAt: string;
   imageUrl: string; imageSource: string; aiImageUrl: string; aiImagePrompt: string; aiImageGeneratedAt: string;
   aiVideoUrl: string; videoStatus: string; videoPrompt: string; videoGeneratedAt: string; videoDuration: number; videoThumbnail: string;
   district: string | null;
@@ -173,14 +176,17 @@ function insertArticle(db: ReturnType<typeof getDbInstance>, article: {
     const result = db.prepare(`
       INSERT OR IGNORE INTO articles (
         id, title, headline, summary, content, source, source_url, source_guid, source_logo_url,
+        english_title, english_headline, english_summary, english_content, translation_provider, translation_updated_at,
         image_url, image_source, ai_image_url, ai_image_prompt, ai_image_generated_at,
         ai_video_url, video_status, video_prompt, video_generated_at, video_duration, video_thumbnail,
         district, category, published_at, language, content_hash, retention
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       article.id, article.title, article.headline, article.summary,
       article.content, article.source, article.sourceUrl, article.sourceGuid, article.sourceLogoUrl,
+      article.englishTitle, article.englishHeadline, article.englishSummary, article.englishContent,
+      article.translationProvider, article.translationUpdatedAt,
       article.imageUrl, article.imageSource, article.aiImageUrl, article.aiImagePrompt, article.aiImageGeneratedAt,
       article.aiVideoUrl, article.videoStatus, article.videoPrompt, article.videoGeneratedAt, article.videoDuration, article.videoThumbnail,
       article.district,
@@ -528,6 +534,13 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           keywords: article.categories,
           thumbnailUrl: aiImage.url || finalImageUrl,
         });
+        const translation = await translateArticleToEnglish({
+          title: article.title,
+          headline: article.title,
+          summary: article.summary,
+          content: article.content,
+          category: filterResult.category,
+        });
 
         const inserted = insertArticle(db, {
           id: articleId,
@@ -535,6 +548,12 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           headline: article.title,
           summary: article.summary,
           content: article.content,
+          englishTitle: translation.englishTitle,
+          englishHeadline: translation.englishHeadline,
+          englishSummary: translation.englishSummary,
+          englishContent: translation.englishContent,
+          translationProvider: translation.provider,
+          translationUpdatedAt: translation.translatedAt,
           source: source.name,
           sourceUrl: article.link,
           sourceGuid,
@@ -792,6 +811,13 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         keywords: article.categories,
         thumbnailUrl: aiImage.url || finalImageUrl,
       });
+      const translation = await translateArticleToEnglish({
+        title: article.title,
+        headline: article.title,
+        summary: article.summary,
+        content: article.content,
+        category: filterResult.category,
+      });
 
       const inserted = insertArticle(db, {
         id: articleId,
@@ -799,6 +825,12 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         headline: article.title,
         summary: article.summary,
         content: article.content,
+        englishTitle: translation.englishTitle,
+        englishHeadline: translation.englishHeadline,
+        englishSummary: translation.englishSummary,
+        englishContent: translation.englishContent,
+        translationProvider: translation.provider,
+        translationUpdatedAt: translation.translatedAt,
         source: source.name,
         sourceUrl: article.link,
         sourceGuid,

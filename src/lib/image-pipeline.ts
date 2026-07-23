@@ -91,6 +91,7 @@ export function repairArticleImages(
 ): RepairResult {
   ensureSchema();
   const db = getDbInstance();
+  void _maxRetries;
 
   const update = db.prepare(`
     UPDATE articles
@@ -106,8 +107,8 @@ export function repairArticleImages(
   let scanned = 0;
   let alreadyPresent = 0;
   let generated = 0;
-  let failed = 0;
-  let fallbackUsed = 0;
+  const failed = 0;
+  const fallbackUsed = 0;
 
   const now = new Date().toISOString();
 

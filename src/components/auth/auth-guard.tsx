@@ -3,10 +3,12 @@ import { useState, useEffect } from "react";
 import { useUserStore, bootstrapAuth } from "@/store/user-store";
 import LoginForm from "@/components/auth/login-form";
 import RegisterForm from "@/components/auth/register-form";
+import { useLanguage } from "@/components/language-provider";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const currentUser = useUserStore((s) => s.currentUser);
+  const { t } = useLanguage();
   const [view, setView] = useState<"login" | "register">("login");
   const [checkingBrowserUser, setCheckingBrowserUser] = useState(true);
 
@@ -36,8 +38,8 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
           <div className="mx-auto mb-4 w-12 h-12 rounded-2xl bg-accent text-white grid place-items-center font-black shadow-lg shadow-accent/20">
             K
           </div>
-          <p className="text-sm font-bold text-foreground">Opening Kural</p>
-          <p className="text-xs text-foreground-secondary/70 mt-1">Checking saved browser profile...</p>
+          <p className="text-sm font-bold text-foreground">{t("auth.opening")}</p>
+          <p className="text-xs text-foreground-secondary/70 mt-1">{t("auth.checkingProfile")}</p>
         </div>
       </div>
     );

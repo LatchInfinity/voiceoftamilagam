@@ -1,20 +1,13 @@
 "use client";
 import { useAppStore } from "@/store/app-store";
-import { getTimePeriodLabelTa } from "@/lib/news";
+import { useLanguage } from "@/components/language-provider";
 import type { TimePeriod } from "@/types";
 
 const periods: TimePeriod[] = ["all", "morning", "afternoon", "evening", "night"];
 
-const periodLabels: Record<TimePeriod, string> = {
-  all: "All News",
-  morning: "Morning",
-  afternoon: "Afternoon",
-  evening: "Evening",
-  night: "Night",
-};
-
 export default function TimeTabs() {
   const { timeFilter, setTimeFilter } = useAppStore();
+  const { t } = useLanguage();
 
   return (
     <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none border-b border-border-light">
@@ -31,7 +24,7 @@ export default function TimeTabs() {
               marginBottom: "-1px",
             }}
           >
-            {p === "all" ? periodLabels[p] : getTimePeriodLabelTa(p)}
+            {t(`timePeriods.${p}`)}
           </button>
         );
       })}

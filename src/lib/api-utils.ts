@@ -1,7 +1,17 @@
 import type { NewsItem } from "@/types";
-import { buildEnglishSummary, buildNewsContent, buildNewsSummary, cleanNewsTitle } from "@/lib/news-text";
+import {
+  buildEnglishSummary,
+  buildNewsContent,
+  buildNewsSummary,
+  cleanNewsText,
+  cleanNewsTitle,
+  getArticleContentText,
+  getArticleDisplayText,
+  getArticleHeadlineText,
+} from "@/lib/news-text";
 import { resolveArticleVideo } from "@/lib/news-video";
 import { getArticleTopicImage } from "@/lib/ai-image-url";
+import type { LanguageCode } from "@/lib/i18n";
 
 export interface ArticleDbRow {
   id: string;
@@ -9,6 +19,12 @@ export interface ArticleDbRow {
   headline: string | null;
   summary: string | null;
   content: string | null;
+  english_title?: string | null;
+  english_headline?: string | null;
+  english_summary?: string | null;
+  english_content?: string | null;
+  translation_provider?: string | null;
+  translation_updated_at?: string | null;
   source: string;
   source_url: string | null;
   source_logo_url: string | null;
@@ -49,6 +65,8 @@ export interface ArticleApiItem extends NewsItem {
   tags?: string;
 }
 
+const TAMIL_TEXT_RE = /[\u0B80-\u0BFF]/;
+
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -57,10 +75,72 @@ export function errorStack(error: unknown): string {
   return error instanceof Error ? error.stack || error.message : String(error);
 }
 
+function firstReadableEnglishSentence(value: string, maxLength = 180): string {
+  const text = cleanNewsText(value, { maxLength: Math.max(maxLength * 2, 260) });
+  if (!text || TAMIL_TEXT_RE.test(text)) return "";
+  const boundary = text.search(/[.!?](?:\s|$)/);
+  const sentence = boundary >= 40 ? text.slice(0, boundary + 1) : text;
+  if (sentence.length <= maxLength) return sentence;
+  return `${sentence.slice(0, maxLength - 3).trim()}...`;
+}
+
+function readableEnglishHeadline(candidate: string, englishSummary: string): string {
+  const headline = cleanNewsTitle(candidate);
+  if (headline && !TAMIL_TEXT_RE.test(headline)) return headline;
+  return firstReadableEnglishSentence(englishSummary) || "Tamil Nadu News";
+}
+
+export function localizeStaticNewsItem(item: NewsItem, language: LanguageCode): NewsItem {
+  const title = cleanNewsTitle(item.title || item.headline || "Tamil Nadu News");
+  const headline = cleanNewsTitle(item.headline || title);
+  const tamilSummary = buildNewsSummary(item.summary || item.tamilSummary || "", item.content || "", headline);
+  const tamilContent = buildNewsContent(item.summary || item.tamilSummary || "", item.content || "", headline);
+  const base = {
+    ...item,
+    title,
+    headline,
+    summary: tamilSummary,
+    tamilSummary,
+    content: tamilContent,
+  };
+  const englishSummary = getArticleDisplayText(base, "en");
+  const englishHeadline = readableEnglishHeadline(
+    item.englishHeadline || getArticleHeadlineText({ ...base, englishSummary }, "en"),
+    englishSummary,
+  );
+  const englishContent = item.englishContent || getArticleContentText({ ...base, englishHeadline, englishSummary }, "en");
+  const localizedTitle = language === "en" ? (englishHeadline || title) : title;
+  const localizedHeadline = language === "en" ? (englishHeadline || headline) : headline;
+  const localizedSummary = language === "en" ? (englishSummary || tamilSummary) : tamilSummary;
+  const localizedContent = language === "en" ? (englishContent || localizedSummary) : tamilContent;
+
+  return {
+    ...base,
+    title: localizedTitle,
+    headline: localizedHeadline,
+    summary: localizedSummary,
+    tamilSummary,
+    englishHeadline,
+    englishSummary,
+    englishContent,
+    content: localizedContent,
+    source: item.source || "Kural",
+    sourceUrl: item.sourceUrl || "",
+    sourceLogoUrl: item.sourceLogoUrl || "",
+    imageUrl: item.imageUrl || item.aiImageUrl || "",
+    aiImageUrl: item.aiImageUrl || item.imageUrl || "",
+    videoThumbnail: item.videoThumbnail || item.imageUrl || item.aiImageUrl || "",
+    retention: item.retention || (item.isBreaking ? "breaking" : "latest"),
+    isBreaking: Boolean(item.isBreaking || item.retention === "breaking"),
+    trending: Boolean(item.trending || item.retention === "breaking"),
+  };
+}
+
 export function mapArticleRow(
   row: ArticleDbRow,
-  _options: { resolveImage?: (row: ArticleDbRow) => string } = {},
+  options: { resolveImage?: (row: ArticleDbRow) => string; language?: LanguageCode } = {},
 ): ArticleApiItem {
+  const language = options.language || "ta";
   const headline = cleanNewsTitle(row.headline || row.title);
   const title = cleanNewsTitle(row.title);
   const content = buildNewsContent(row.summary || "", row.content || "", headline);
@@ -77,7 +157,19 @@ export function mapArticleRow(
     source: row.source,
     keywords: [row.search_keywords || "", row.tags || ""],
   });
-  const englishSummary = buildEnglishSummary({ headline, summary, content, category });
+  const cachedEnglishHeadline = cleanNewsTitle(row.english_headline || row.english_title || "");
+  const cachedEnglishSummary = cleanNewsText(row.english_summary || "", { maxLength: 520 });
+  const cachedEnglishContent = cleanNewsText(row.english_content || "", { maxLength: 5000 });
+  const englishSummary = cachedEnglishSummary || buildEnglishSummary({ headline, summary, content, category });
+  const englishHeadline = readableEnglishHeadline(
+    cachedEnglishHeadline || getArticleHeadlineText({ headline, title, summary, content, englishSummary, category }, "en"),
+    englishSummary,
+  );
+  const englishContent = cachedEnglishContent || englishSummary;
+  const localizedTitle = language === "en" ? readableEnglishHeadline(row.english_title || englishHeadline, englishSummary) : title;
+  const localizedHeadline = language === "en" ? (englishHeadline || headline) : headline;
+  const localizedSummary = language === "en" ? (englishSummary || summary) : summary;
+  const localizedContent = language === "en" ? (englishContent || localizedSummary) : content;
   const resolvedVideo = resolveArticleVideo({
     id: row.id,
     title,
@@ -94,12 +186,14 @@ export function mapArticleRow(
 
   return {
     id: row.id,
-    title,
-    headline,
-    summary,
+    title: localizedTitle,
+    headline: localizedHeadline,
+    summary: localizedSummary,
     tamilSummary: summary,
+    englishHeadline,
     englishSummary,
-    content,
+    englishContent,
+    content: localizedContent,
     source: row.source,
     sourceUrl: row.source_url || "",
     sourceLogoUrl: row.source_logo_url || "",

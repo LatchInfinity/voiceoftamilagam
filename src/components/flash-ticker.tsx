@@ -4,9 +4,11 @@ import { motion } from "framer-motion";
 import { Zap } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { getArticleHeadlineText, type NewsTextLanguage } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 
 export default function FlashTicker({ language = "ta" }: { language?: NewsTextLanguage }) {
   const articles = useNewsStore((s) => s.articles);
+  const { t } = useLanguage();
   const breakingItems = useMemo(
     () => articles.filter((n) => n.isBreaking || n.retention === "breaking"),
     [articles]
@@ -23,7 +25,7 @@ export default function FlashTicker({ language = "ta" }: { language?: NewsTextLa
           animate={{ opacity: [1, 0.3, 1] }}
           transition={{ duration: 1.5, repeat: Infinity }}
         />
-        <span className="text-white text-[10px] font-bold tracking-[1px] uppercase">LIVE</span>
+        <span className="text-white text-[10px] font-bold tracking-[1px] uppercase">{t("common.live")}</span>
         <Zap size={10} className="text-white" />
       </div>
       <div className="flex-1 overflow-hidden relative">

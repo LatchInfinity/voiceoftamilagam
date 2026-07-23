@@ -1,23 +1,31 @@
 "use client";
 import { useRef, useEffect } from "react";
+import type { CSSProperties } from "react";
 import {
   Newspaper, Landmark, Briefcase, Cpu, Trophy, GraduationCap,
   Sprout, CloudSun, Bus, ShieldAlert, MapPin,
 } from "lucide-react";
+import { useLanguage } from "@/components/language-provider";
+import { getCategoryGradient } from "@/lib/category-gradients";
 
-const ALL_CATEGORIES: { id: string; label: string; icon: React.ReactNode }[] = [
-  { id: "", label: "All News", icon: <Newspaper size={14} /> },
-  { id: "தமிழ்நாடு அரசியல்", label: "Politics", icon: <Landmark size={14} /> },
-  { id: "தமிழ்நாடு வணிகம்", label: "Business", icon: <Briefcase size={14} /> },
-  { id: "தமிழ்நாடு தொழில்நுட்பம்", label: "Technology", icon: <Cpu size={14} /> },
-  { id: "தமிழ்நாடு விளையாட்டு", label: "Sports", icon: <Trophy size={14} /> },
-  { id: "தமிழ்நாடு கல்வி", label: "Education", icon: <GraduationCap size={14} /> },
-  { id: "தமிழ்நாடு வேளாண்மை", label: "Agriculture", icon: <Sprout size={14} /> },
-  { id: "தமிழ்நாடு வானிலை", label: "Weather", icon: <CloudSun size={14} /> },
-  { id: "தமிழ்நாடு போக்குவரத்து", label: "Transport", icon: <Bus size={14} /> },
-  { id: "தமிழ்நாடு விபத்து", label: "Accident", icon: <ShieldAlert size={14} /> },
-  { id: "தமிழ்நாடு குற்றம்", label: "Crime", icon: <ShieldAlert size={14} /> },
-  { id: "__district__", label: "District News", icon: <MapPin size={14} /> },
+type CategoryTabStyle = CSSProperties & Record<
+  "--category-tab-bg" | "--category-tab-color" | "--category-tab-border" | "--category-tab-active-border" | "--category-tab-glow",
+  string
+>;
+
+const ALL_CATEGORIES: { id: string; labelKey?: string; icon: React.ReactNode }[] = [
+  { id: "", labelKey: "categories.allNews", icon: <Newspaper size={14} /> },
+  { id: "தமிழ்நாடு அரசியல்", icon: <Landmark size={14} /> },
+  { id: "தமிழ்நாடு வணிகம்", icon: <Briefcase size={14} /> },
+  { id: "தமிழ்நாடு தொழில்நுட்பம்", icon: <Cpu size={14} /> },
+  { id: "தமிழ்நாடு விளையாட்டு", icon: <Trophy size={14} /> },
+  { id: "தமிழ்நாடு கல்வி", icon: <GraduationCap size={14} /> },
+  { id: "தமிழ்நாடு வேளாண்மை", icon: <Sprout size={14} /> },
+  { id: "தமிழ்நாடு வானிலை", icon: <CloudSun size={14} /> },
+  { id: "தமிழ்நாடு போக்குவரத்து", icon: <Bus size={14} /> },
+  { id: "தமிழ்நாடு விபத்து", icon: <ShieldAlert size={14} /> },
+  { id: "தமிழ்நாடு குற்றம்", icon: <ShieldAlert size={14} /> },
+  { id: "தமிழ்நாடு உள்ளூர்", icon: <MapPin size={14} /> },
 ];
 
 export default function CategoryTabs({
@@ -28,6 +36,7 @@ export default function CategoryTabs({
   onSelect: (cat: string) => void;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { t, category } = useLanguage();
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -40,21 +49,31 @@ export default function CategoryTabs({
 
   return (
     <div ref={scrollRef} className="notranslate flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none" translate="no">
-      {ALL_CATEGORIES.map((cat) => (
-        <button
-          key={cat.id}
-          data-cat={cat.id}
-          onClick={() => onSelect(cat.id)}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-semibold rounded-sm whitespace-nowrap cursor-pointer transition-colors shrink-0"
-          style={{
-            color: active === cat.id ? "#fff" : "var(--color-accent)",
-            background: active === cat.id ? "var(--color-accent)" : "var(--color-accent-muted)",
-          }}
-        >
-          {cat.icon}
-          {cat.label}
-        </button>
-      ))}
+      {ALL_CATEGORIES.map((cat) => {
+        const isActive = active === cat.id;
+        const gradient = getCategoryGradient(cat.id);
+        const style: CategoryTabStyle = {
+          "--category-tab-bg": gradient.background,
+          "--category-tab-color": gradient.ink,
+          "--category-tab-border": `color-mix(in oklab, ${gradient.badge} ${isActive ? "34%" : "18%"}, var(--color-border))`,
+          "--category-tab-active-border": `color-mix(in oklab, ${gradient.badge} 38%, var(--color-border))`,
+          "--category-tab-glow": `color-mix(in oklab, ${gradient.accent} 24%, transparent)`,
+        };
+
+        return (
+          <button
+            key={cat.id}
+            type="button"
+            data-cat={cat.id}
+            onClick={() => onSelect(cat.id)}
+            className={`kural-category-tab flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold rounded-full whitespace-nowrap cursor-pointer shrink-0 ${isActive ? "is-active" : ""}`}
+            style={style}
+          >
+            {cat.icon}
+            {cat.labelKey ? t(cat.labelKey) : category(cat.id)}
+          </button>
+        );
+      })}
     </div>
   );
 }

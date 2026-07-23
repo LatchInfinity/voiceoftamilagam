@@ -1,17 +1,46 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import GlobalAudioProvider from "@/components/audio/global-audio-provider";
 import AudioPlayerPopup from "@/components/audio-player-popup";
+import LanguageProvider from "@/components/language-provider";
 import NewspaperMiniPlayer from "@/components/newspaper/newspaper-mini-player";
+import { LANGUAGE_COOKIE, coerceLanguage, translate, type LanguageCode } from "@/lib/i18n";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "Kural — Tamil AI Voice News",
-  description: "Tamil Nadu's premium AI-powered digital newspaper and voice-news platform",
-};
+async function getRequestLanguage(): Promise<LanguageCode> {
+  const cookieStore = await cookies();
+  return coerceLanguage(cookieStore.get(LANGUAGE_COOKIE)?.value);
+}
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export async function generateMetadata(): Promise<Metadata> {
+  const language = await getRequestLanguage();
+  const title = translate(language, "app.metadataTitle");
+  const description = translate(language, "app.metadataDescription");
+
+  return {
+    title,
+    description,
+    alternates: {
+      languages: {
+        "ta-IN": "/",
+        "en-IN": "/?lang=en",
+      },
+    },
+    openGraph: {
+      title,
+      description,
+      locale: language === "ta" ? "ta_IN" : "en_IN",
+      alternateLocale: [language === "ta" ? "en_IN" : "ta_IN"],
+      type: "website",
+    },
+  };
+}
+
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const language = await getRequestLanguage();
+
   return (
-    <html lang="ta" className="h-full antialiased" suppressHydrationWarning>
+    <html lang={language} className="h-full antialiased" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -32,6 +61,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                       document.documentElement.setAttribute("data-theme", "dark");
                     }
                   }
+                  var match = document.cookie.match(/(?:^|; )kural-language=([^;]*)/);
+                  var cookieLang = match ? decodeURIComponent(match[1]) : "";
+                  var localLang = localStorage.getItem("kural-language");
+                  var lang = (localLang === "en" || localLang === "ta") ? localLang : ((cookieLang === "en" || cookieLang === "ta") ? cookieLang : "ta");
+                  document.documentElement.lang = lang;
+                  document.documentElement.setAttribute("data-language", lang);
                 } catch(e) {}
               })();
             `,
@@ -39,11 +74,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body className="min-h-full bg-background text-foreground font-sans">
-        <GlobalAudioProvider>
-          {children}
-          <NewspaperMiniPlayer />
-          <AudioPlayerPopup />
-        </GlobalAudioProvider>
+        <LanguageProvider>
+          <GlobalAudioProvider>
+            {children}
+            <NewspaperMiniPlayer />
+            <AudioPlayerPopup />
+          </GlobalAudioProvider>
+        </LanguageProvider>
       </body>
     </html>
   );

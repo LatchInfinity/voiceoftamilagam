@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef } from "react";
 import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, Languages, Play, Share2 } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
@@ -8,24 +8,24 @@ import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText } from "@/lib/news-text";
 import { NEWS_PER_CATEGORY } from "@/lib/news-config";
-import SafeImage from "@/components/safe-image";
-import { getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { getCategoryGradient } from "@/lib/category-gradients";
+import { useLanguage } from "@/components/language-provider";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
 const CATEGORIES = [
-  { key: "தமிழ்நாடு அரசியல்", label: "Politics", icon: "🗳️" },
-  { key: "தமிழ்நாடு வானிலை", label: "Weather", icon: "🌤️" },
-  { key: "தமிழ்நாடு வேளாண்மை", label: "Agriculture", icon: "🌾" },
-  { key: "தமிழ்நாடு வணிகம்", label: "Business", icon: "💼" },
-  { key: "தமிழ்நாடு கல்வி", label: "Education", icon: "📚" },
-  { key: "தமிழ்நாடு தொழில்நுட்பம்", label: "Technology", icon: "💻" },
-  { key: "தமிழ்நாடு விபத்து", label: "Accident", icon: "⚠️" },
-  { key: "தமிழ்நாடு குற்றம்", label: "Crime", icon: "🔍" },
-  { key: "தமிழ்நாடு அரசு", label: "Government", icon: "🏛️" },
-  { key: "தமிழ்நாடு போக்குவரத்து", label: "Transport", icon: "🚆" },
-  { key: "தமிழ்நாடு விளையாட்டு", label: "Sports", icon: "🏏" },
-  { key: "தமிழ்நாடு உள்ளூர்", label: "Local", icon: "📍" },
+  { key: "தமிழ்நாடு அரசியல்", icon: "🗳️" },
+  { key: "தமிழ்நாடு வானிலை", icon: "🌤️" },
+  { key: "தமிழ்நாடு வேளாண்மை", icon: "🌾" },
+  { key: "தமிழ்நாடு வணிகம்", icon: "💼" },
+  { key: "தமிழ்நாடு கல்வி", icon: "📚" },
+  { key: "தமிழ்நாடு தொழில்நுட்பம்", icon: "💻" },
+  { key: "தமிழ்நாடு விபத்து", icon: "⚠️" },
+  { key: "தமிழ்நாடு குற்றம்", icon: "🔍" },
+  { key: "தமிழ்நாடு அரசு", icon: "🏛️" },
+  { key: "தமிழ்நாடு போக்குவரத்து", icon: "🚆" },
+  { key: "தமிழ்நாடு விளையாட்டு", icon: "🏏" },
+  { key: "தமிழ்நாடு உள்ளூர்", icon: "📍" },
 ];
 
 function toQueueItem(item: NewsItem): QueueItem {
@@ -45,27 +45,12 @@ function toQueueItem(item: NewsItem): QueueItem {
   };
 }
 
-function formatDeskTime(dateStr: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(dateStr));
-  } catch {
-    return dateStr;
-  }
-}
-
 function CategoryStrip({
   category,
-  label,
   icon,
   articles,
 }: {
   category: string;
-  label: string;
   icon: string;
   articles: NewsItem[];
 }) {
@@ -77,7 +62,7 @@ function CategoryStrip({
   const addToast = useAppStore((s) => s.addToast);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const [language, setLanguage] = useState<"ta" | "en">("ta");
+  const { language, setLanguage, t, category: translateCategory, date } = useLanguage();
 
   const scroll = (dir: number) => {
     if (!scrollRef.current) return;
@@ -107,23 +92,23 @@ function CategoryStrip({
 
     try {
       await navigator.clipboard.writeText(url);
-      addToast("Link copied ✓");
+      addToast(t("toasts.linkCopied"));
     } catch {
-      addToast("Could not copy link", "error");
+      addToast(t("toasts.copyFailed"), "error");
     }
-  }, [addToast, language, updateDailyTask]);
+  }, [addToast, language, t, updateDailyTask]);
 
   const handleSave = useCallback((item: NewsItem) => {
     if (savedArticles.includes(item.id)) {
       unsaveArticle(item.id);
-      addToast("Article removed from saved");
+      addToast(t("toasts.articleRemoved"));
       return;
     }
 
     saveArticle(item.id);
-    addToast("Article saved ✓");
+    addToast(t("toasts.articleSaved"));
     updateDailyTask("save-articles", 1);
-  }, [addToast, saveArticle, savedArticles, unsaveArticle, updateDailyTask]);
+  }, [addToast, saveArticle, savedArticles, t, unsaveArticle, updateDailyTask]);
 
   if (articles.length === 0) return null;
 
@@ -132,24 +117,24 @@ function CategoryStrip({
       <div className="flex items-center gap-2 mb-3">
         <span className="text-lg">{icon}</span>
         <h2 className="text-sm font-black uppercase tracking-[0.1em] text-foreground">
-          {label}
+          {translateCategory(category)}
         </h2>
         <span className="text-[9px] text-foreground-secondary/40 font-semibold">
-          {category}
+          {translateCategory(category)}
         </span>
         <div className="h-px flex-1 bg-border" />
         <div className="flex items-center gap-1">
           <button
             onClick={() => scroll(-1)}
             className="p-1 rounded text-foreground-secondary/40 hover:text-foreground hover:bg-surface transition-colors"
-            aria-label="Scroll left"
+            aria-label={t("common.scrollLeft")}
           >
             <ChevronLeft size={14} />
           </button>
           <button
             onClick={() => scroll(1)}
             className="p-1 rounded text-foreground-secondary/40 hover:text-foreground hover:bg-surface transition-colors"
-            aria-label="Scroll right"
+            aria-label={t("common.scrollRight")}
           >
             <ChevronRight size={14} />
           </button>
@@ -162,22 +147,34 @@ function CategoryStrip({
       >
         {articles.map((item) => {
           const isSaved = savedArticles.includes(item.id);
-          const languageLabel = language === "ta" ? "Switch to English" : "Switch to Tamil";
+          const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
+          const gradient = getCategoryGradient(item.category);
           return (
             <div
               key={item.id}
               className="group flex h-[300px] w-[220px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface transition-all hover:border-accent/20 hover:shadow-sm"
             >
-              <div className="relative h-[138px] shrink-0 overflow-hidden bg-surface-secondary">
-                <SafeImage
-                  src={item.aiImageUrl}
-                  aiSrc={item.imageUrl}
-                  fallbackSrc={getCategoryFallbackImageUrl(item.category, true)}
-                  alt=""
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  fallback={<div className="w-full h-full flex items-center justify-center text-2xl text-foreground-secondary/20">{icon}</div>}
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity" />
+              <div
+                className="relative h-[138px] shrink-0 overflow-hidden"
+                style={{ background: gradient.background }}
+              >
+                <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+                <span
+                  className="absolute left-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
+                  style={{ background: gradient.badge }}
+                >
+                  {translateCategory(item.category)}
+                </span>
+                <span className="absolute right-2 top-2 rounded bg-black/35 px-1.5 py-0.5 text-[8px] font-bold text-white">
+                  {item.audioDuration || "4 min"}
+                </span>
+                <span
+                  className="absolute bottom-2 left-2 rounded-full bg-white/65 px-2 py-1 text-[9px] font-bold backdrop-blur-sm"
+                  style={{ color: gradient.ink }}
+                >
+                  {icon}
+                </span>
               </div>
               <div className="flex flex-1 flex-col p-3">
                 <h3 className="min-h-[34px] text-xs font-bold leading-snug text-foreground line-clamp-2">
@@ -189,7 +186,7 @@ function CategoryStrip({
                   </p>
                   <p className="flex items-center gap-1 text-[9px] text-foreground-secondary/30">
                     <Clock size={8} />
-                    {formatDeskTime(item.publishedAt)}
+                    {date(item.publishedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
                   </p>
                 </div>
 
@@ -201,8 +198,8 @@ function CategoryStrip({
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
                       className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                      aria-label={`Open original source: ${item.source || "news source"}`}
-                      title="Original source"
+                      aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
+                      title={t("common.originalSource")}
                     >
                       <ExternalLink size={12} />
                     </a>
@@ -228,8 +225,8 @@ function CategoryStrip({
                     type="button"
                     onClick={() => { void handleShare(item); }}
                     className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                    aria-label="Share article"
-                    title="Share"
+                    aria-label={t("common.share")}
+                    title={t("common.share")}
                   >
                     <Share2 size={12} />
                   </button>
@@ -238,8 +235,8 @@ function CategoryStrip({
                     onClick={() => handleSave(item)}
                     className="grid h-7 w-7 place-items-center rounded-full transition-colors hover:bg-accent/10"
                     style={{ color: isSaved ? "var(--color-accent)" : "color-mix(in oklab, var(--color-foreground-secondary) 50%, transparent)" }}
-                    aria-label={isSaved ? "Unsave article" : "Save article"}
-                    title={isSaved ? "Unsave" : "Save"}
+                    aria-label={isSaved ? t("common.saved") : t("common.save")}
+                    title={isSaved ? t("common.saved") : t("common.save")}
                   >
                     {isSaved ? <BookmarkCheck size={12} style={{ fill: "var(--color-accent)" }} /> : <Bookmark size={12} />}
                   </button>
@@ -247,8 +244,8 @@ function CategoryStrip({
                     type="button"
                     onClick={() => handleListen(item)}
                     className="grid h-7 w-7 place-items-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"
-                    aria-label="Play audio"
-                    title="Listen"
+                    aria-label={t("common.play")}
+                    title={t("common.listen")}
                   >
                     <Play size={11} fill="currentColor" />
                   </button>
@@ -264,6 +261,7 @@ function CategoryStrip({
 
 export default function CategoryStrips() {
   const articles = useNewsStore((s) => s.articles);
+  const { t } = useLanguage();
 
   const grouped = useMemo(() => {
     const result: Record<string, NewsItem[]> = {};
@@ -284,7 +282,7 @@ export default function CategoryStrips() {
       <div className="max-w-7xl mx-auto px-4 py-6 space-y-6">
         <div className="flex items-center gap-2 mb-2">
           <h2 className="text-sm font-black uppercase tracking-[0.12em] text-foreground">
-            News by Category
+            {t("home.newsByCategory")}
           </h2>
           <div className="h-px flex-1 bg-border" />
         </div>
@@ -292,7 +290,6 @@ export default function CategoryStrips() {
           <CategoryStrip
             key={cat.key}
             category={cat.key}
-            label={cat.label}
             icon={cat.icon}
             articles={grouped[cat.key] || []}
           />

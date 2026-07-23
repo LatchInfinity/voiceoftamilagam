@@ -6,6 +6,7 @@ import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getCategoryEmoji } from "@/lib/category-images";
 import { getArticleDisplayText, getArticleHeadlineText, getCategoryDisplayText, type NewsTextLanguage } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 
 export default function HeroBanner({
   language = "ta",
@@ -21,6 +22,7 @@ export default function HeroBanner({
   );
   const playNews = useAppStore((s) => s.playNews);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
+  const { t, date } = useLanguage();
   const textLanguage = renderLanguage || language;
   const displayHeadline = hero ? getArticleHeadlineText(hero, textLanguage) : "";
   const displaySummary = hero ? getArticleDisplayText(hero, textLanguage) : "";
@@ -78,15 +80,15 @@ export default function HeroBanner({
             onMouseLeave={(e) => { e.currentTarget.style.background = "rgba(255,255,255,0.06)"; e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)"; }}
           >
             <Play size={14} fill="rgba(255,255,255,0.8)" color="rgba(255,255,255,0.8)" />
-            <span className="text-xs font-semibold" style={{ color: "rgba(255,255,255,0.8)" }}>Listen</span>
+            <span className="text-xs font-semibold" style={{ color: "rgba(255,255,255,0.8)" }}>{t("common.listen")}</span>
           </button>
         </div>
         <div className="lg:col-span-2 p-5 sm:p-6 lg:p-8 flex flex-col justify-center">
           <div className="notranslate flex items-center gap-2 mb-3" translate="no">
-            <span className="flex items-center gap-1.5 px-2 py-0.5 bg-breaking text-white text-[10px] font-bold rounded-sm">
-              <span className="w-1.5 h-1.5 rounded-full bg-white animate-live" />
-              BREAKING
-            </span>
+              <span className="flex items-center gap-1.5 px-2 py-0.5 bg-breaking text-white text-[10px] font-bold rounded-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-white animate-live" />
+                {t("home.breaking")}
+              </span>
             <span className="text-[10px] text-foreground-secondary/50">{displayCategory}</span>
           </div>
           <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold leading-tight mb-3 text-foreground">
@@ -99,7 +101,7 @@ export default function HeroBanner({
             <span>{hero.source}</span>
             <span className="flex items-center gap-1">
               <Clock size={11} />
-              {hero.publishedAt}
+              {date(hero.publishedAt, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
             </span>
           </div>
         </div>

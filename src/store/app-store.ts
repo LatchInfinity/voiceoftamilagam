@@ -8,6 +8,34 @@ import { useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 
+function syncCommentToServer(comment: Comment, newsId: string) {
+  try {
+    fetch("/api/admin/comments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sync",
+        params: {
+          comments: [{
+            id: comment.id,
+            newsId,
+            userId: null,
+            username: comment.username,
+            avatar: comment.avatar,
+            text: comment.text,
+            parentId: null,
+            likes: comment.likes,
+            likedBy: comment.likedBy || [],
+            status: "active",
+            flagged: false,
+            createdAt: new Date(comment.timestamp).toISOString(),
+          }],
+        },
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
 interface AppState {
   activeNav: string;
   setActiveNav: (section: string) => void;
@@ -68,6 +96,8 @@ interface AppState {
   addComment: (newsId: string, comment: Comment) => void;
   addReply: (newsId: string, commentId: string, reply: Comment) => void;
   likeComment: (newsId: string, commentId: string, username: string) => void;
+  commentTranslations: Record<string, Partial<Record<"ta" | "en", string>>>;
+  setCommentTranslation: (commentId: string, language: "ta" | "en", text: string) => void;
 }
 
 type PersistedComment = Partial<Omit<Comment, "replies">> & {
@@ -79,6 +109,7 @@ interface PersistedAppState {
   articleReactions?: Record<string, Record<string, ReactionType>>;
   savedArticles?: string[];
   comments?: Record<string, PersistedComment[]>;
+  commentTranslations?: Record<string, Partial<Record<"ta" | "en", string>>>;
   timeFilter?: TimePeriod;
   theme?: "light" | "dark";
 }
@@ -261,6 +292,7 @@ export const useAppStore = create<AppState>()(
         const audio = useAudioStore.getState();
         const playQueue = queue.length > 1 ? queue : currentNewsQueueFor(item);
         const queueIndex = playQueue.findIndex((queued) => queued.id === item.id);
+        audio.setPopupOpen(false);
         audio.setTrack(item, {
           index: queueIndex >= 0 ? queueIndex : index,
           queue: playQueue,
@@ -285,14 +317,18 @@ export const useAppStore = create<AppState>()(
       },
 
       comments: {},
-      addComment: (newsId, comment) =>
+      commentTranslations: {},
+      addComment: (newsId, comment) => {
+        syncCommentToServer(comment, newsId);
         set((state) => ({
           comments: {
             ...state.comments,
             [newsId]: [...(state.comments[newsId] || []), comment],
           },
-        })),
-      addReply: (newsId, commentId, reply) =>
+        }));
+      },
+      addReply: (newsId, commentId, reply) => {
+        syncCommentToServer({ ...reply, parentId: commentId } as Comment, newsId);
         set((state) => ({
           comments: {
             ...state.comments,
@@ -300,7 +336,8 @@ export const useAppStore = create<AppState>()(
               c.id === commentId ? { ...c, replies: [...(c.replies || []), reply] } : c
             ),
           },
-        })),
+        }));
+      },
       likeComment: (newsId, commentId, username) =>
         set((state) => {
           const updateLikes = (comments: Comment[]): Comment[] =>
@@ -330,6 +367,16 @@ export const useAppStore = create<AppState>()(
             },
           };
         }),
+      setCommentTranslation: (commentId, language, text) =>
+        set((state) => ({
+          commentTranslations: {
+            ...state.commentTranslations,
+            [commentId]: {
+              ...(state.commentTranslations[commentId] || {}),
+              [language]: text,
+            },
+          },
+        })),
     }),
     {
       name: "kural-app-storage",
@@ -339,6 +386,7 @@ export const useAppStore = create<AppState>()(
         articleReactions: state.articleReactions,
         savedArticles: state.savedArticles,
         comments: state.comments,
+        commentTranslations: state.commentTranslations,
         timeFilter: state.timeFilter,
         theme: state.theme,
       }),
@@ -349,6 +397,7 @@ export const useAppStore = create<AppState>()(
           articleReactions: persisted.articleReactions ?? {},
           savedArticles: persisted.savedArticles ?? [],
           comments: {} as Record<string, Comment[]>,
+          commentTranslations: persisted.commentTranslations ?? {},
           timeFilter: persisted.timeFilter ?? "all",
           theme: persisted.theme ?? "light",
         };

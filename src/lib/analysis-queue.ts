@@ -1,4 +1,3 @@
-import { getDbInstance } from "@/lib/db";
 import { analyzeWithGroq, getArticlesPendingAnalysis, updateArticleAnalysis } from "@/lib/analyze-with-groq";
 import { logger } from "@/lib/logger";
 

@@ -1,18 +1,18 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #f8fafc;
-  --color-background-secondary: #f1f5f9;
+  --color-background: #f5efe7;
+  --color-background-secondary: #efe6dc;
   --color-foreground: #1e293b;
   --color-foreground-secondary: #64748b;
-  --color-surface: #ffffff;
-  --color-surface-elevated: #f8fafc;
-  --color-surface-highlight: #f1f5f9;
-  --color-surface-glass: rgba(255, 255, 255, 0.8);
-  --color-accent: #0f766e;
-  --color-accent-soft: #14b8a6;
-  --color-accent-glow: rgba(15, 118, 110, 0.12);
-  --color-accent-muted: rgba(15, 118, 110, 0.06);
+  --color-surface: #fffaf3;
+  --color-surface-elevated: #f8f0e6;
+  --color-surface-highlight: #f2e8dc;
+  --color-surface-glass: rgba(255, 250, 243, 0.82);
+  --color-accent: #c44e1b;
+  --color-accent-soft: #df6f32;
+  --color-accent-glow: rgba(196, 78, 27, 0.12);
+  --color-accent-muted: rgba(196, 78, 27, 0.06);
   --color-news-red: #b91c1c;
   --color-news-red-muted: rgba(185, 28, 28, 0.08);
   --color-primary: #1e293b;
@@ -21,8 +21,8 @@
   --color-secondary: #475569;
   --color-breaking: #d97706;
   --color-breaking-glow: rgba(217, 119, 6, 0.15);
-  --color-border: #e2e8f0;
-  --color-border-light: #f1f5f9;
+  --color-border: #eadccd;
+  --color-border-light: #f2e7dc;
   --color-success: #15803d;
   --color-warning: #ca8a04;
   --color-reaction-helpful: #64748b;
@@ -686,7 +686,7 @@ body {
 
 @media (min-width: 1280px) {
   .kural-news-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -706,9 +706,38 @@ body {
 
 .kural-news-card:hover {
   z-index: 2;
-  transform: translateY(-6px) scale(1.015);
-  box-shadow: 0 22px 46px rgba(15, 23, 42, 0.16) !important;
+  transform: translateY(-3px);
+  box-shadow: 0 16px 34px rgba(69, 47, 31, 0.12) !important;
   border-color: color-mix(in oklab, var(--color-accent) 28%, var(--color-border)) !important;
+}
+
+.kural-category-tabs-shell {
+  background: color-mix(in oklab, var(--color-surface) 94%, var(--color-background));
+  border-bottom: 1px solid var(--color-border);
+}
+
+.kural-category-tab {
+  color: var(--category-tab-color, var(--color-foreground));
+  background: var(--category-tab-bg, var(--color-surface));
+  background-size: 150% 150%;
+  background-position: left center;
+  border: 1px solid var(--category-tab-border, var(--color-border));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.48),
+    0 2px 7px color-mix(in oklab, var(--category-tab-glow, transparent) 18%, transparent);
+  filter: saturate(0.96);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease, filter 180ms ease, background-position 220ms ease;
+}
+
+.kural-category-tab:hover,
+.kural-category-tab.is-active {
+  transform: translateY(-1px);
+  background-position: right center;
+  border-color: var(--category-tab-active-border, var(--category-tab-border, var(--color-accent)));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.58),
+    0 5px 14px color-mix(in oklab, var(--category-tab-glow, var(--color-accent-glow)) 56%, transparent);
+  filter: saturate(1);
 }
 
 .kural-news-thumb {

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useAudioStore } from "@/store/audio-store";
 import type { AudioProvider, AudioTrack } from "@/lib/audio-engine";
 import { getArticleSpeechText, isMostlyTamil } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 
 interface GlobalAudioProviderProps {
   children: ReactNode;
@@ -75,37 +76,6 @@ function resolveAudioUrl(value: string | undefined): string {
 
 function abortError(): DOMException {
   return new DOMException("Audio request was aborted", "AbortError");
-}
-
-async function responseError(response: Response): Promise<string> {
-  try {
-    const json = await response.json() as { error?: string; message?: string };
-    return json.error || json.message || response.statusText;
-  } catch {
-    return response.statusText || "Audio request failed";
-  }
-}
-
-async function createTamilNarration(track: AudioTrack, signal: AbortSignal): Promise<string> {
-  const response = await fetch("/api/tts/narration", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      title: track.title,
-      summary: track.tamilSummary || track.englishSummary || track.script,
-      content: track.articleText || track.content || track.script,
-      category: track.category || "",
-      source: track.source || "",
-    }),
-    signal,
-  });
-
-  if (!response.ok) {
-    throw new Error(await responseError(response));
-  }
-
-  const data = await response.json() as { narration?: string };
-  return (data.narration || track.script).trim();
 }
 
 function createEnglishNarration(track: AudioTrack): string {
@@ -260,6 +230,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
   const abortRef = useRef<AbortController | null>(null);
   const lastEndedAdvanceRef = useRef<string>("");
   const autoPlayTrackRef = useRef<string>("");
+  const { t } = useLanguage();
 
   const currentTrack = useAudioStore((s) => s.currentTrack);
   const language = useAudioStore((s) => s.language);
@@ -303,7 +274,17 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
     const audio = audioRef.current;
     if (!audio) return;
 
-    const handleProgress = () => updateProgress(audio.currentTime || 0, audio.duration || 0);
+    const handleProgress = () => {
+      const current = audio.currentTime || 0;
+      const dur = audio.duration || 0;
+      updateProgress(current, dur);
+
+      const state = useAudioStore.getState();
+      if (state.previewMode && current >= state.previewDuration && state.isPlaying) {
+        audio.pause();
+        state.pause();
+      }
+    };
     const logLoaded = (event: string) => {
       console.log("[AUDIO LOADED]", {
         event,
@@ -370,7 +351,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
       if (!audio.src) return;
       if (audio.error?.code === MEDIA_ERR_ABORTED) return;
       console.error("[AUDIO ERROR]", audioErrorDetails(audio));
-      useAudioStore.getState().setError("Audio playback failed. Please try again.");
+      useAudioStore.getState().setError(t("audio.playbackFailed"));
     };
 
     audio.addEventListener("loadedmetadata", handleLoadedMetadata);
@@ -392,7 +373,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
     };
-  }, [updateProgress]);
+  }, [t, updateProgress]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -431,7 +412,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
 
       try {
         const narration = language === "ta"
-          ? await createTamilNarration(currentTrack, controller.signal)
+          ? (currentTrack.script || getArticleSpeechText(currentTrack, "ta")).trim()
           : createEnglishNarration(currentTrack);
 
         if (controller.signal.aborted) return;
@@ -471,7 +452,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
             if (controller.signal.aborted) return;
 
             const provider = providerFromValue(ready.provider);
-            const notice = ready.voiceName ? `Voice: ${ready.voiceName}` : null;
+            const notice = ready.voiceName ? t("audio.voiceNotice", { name: ready.voiceName }) : null;
             setAudioReady(ready.audioUrl, narration, provider, notice);
 
             const shouldPlay = useAudioStore.getState().isPlaying || autoPlayTrackRef.current === currentTrack.articleId;
@@ -484,7 +465,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
               } catch (err) {
                 const name = err instanceof DOMException ? err.name : "";
                 if (name === "NotAllowedError") {
-                  setError("Tap play to start audio.");
+                  setError(t("audio.tapPlay"));
                   return;
                 }
                 throw err;
@@ -508,16 +489,16 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
         }
 
         throw lastError instanceof Error ? lastError : new Error("Unable to generate audio.");
-      } catch (err) {
+      } catch {
         if (controller.signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Unable to generate audio.");
+        setError(t("audio.generateFailed"));
       }
     };
 
     void loadAudio();
 
     return () => controller.abort();
-  }, [currentTrack, language, setAudioLoading, setAudioReady, setError, trackKey, voiceGender]);
+  }, [currentTrack, language, setAudioLoading, setAudioReady, setError, t, trackKey, voiceGender]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -547,9 +528,9 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
         url: audioUrl,
         message: err instanceof Error ? err.message : String(err),
       });
-      setError(name === "NotAllowedError" ? "Tap play to start audio." : "Audio playback could not start.");
+      setError(name === "NotAllowedError" ? t("audio.tapPlay") : t("audio.playbackCouldNotStart"));
     });
-  }, [audioUrl, currentTrack, isPlaying, setAudioLoading, setError]);
+  }, [audioUrl, currentTrack, isPlaying, setAudioLoading, setError, t]);
 
   useEffect(() => () => {
     abortRef.current?.abort();

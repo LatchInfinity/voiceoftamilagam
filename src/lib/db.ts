@@ -27,6 +27,12 @@ const ARTICLES_COLUMNS: ColumnDef[] = [
   { name: "headline", definition: "TEXT NOT NULL" },
   { name: "summary", definition: "TEXT" },
   { name: "content", definition: "TEXT" },
+  { name: "english_title", definition: "TEXT" },
+  { name: "english_headline", definition: "TEXT" },
+  { name: "english_summary", definition: "TEXT" },
+  { name: "english_content", definition: "TEXT" },
+  { name: "translation_provider", definition: "TEXT" },
+  { name: "translation_updated_at", definition: "TEXT" },
   { name: "source", definition: "TEXT NOT NULL" },
   { name: "source_url", definition: "TEXT" },
   { name: "source_guid", definition: "TEXT" },
@@ -109,6 +115,44 @@ const GENERATED_IMAGES_COLUMNS: ColumnDef[] = [
   { name: "updated_at", definition: "TEXT DEFAULT (datetime('now'))" },
 ];
 
+const USERS_COLUMNS: ColumnDef[] = [
+  { name: "id", definition: "TEXT PRIMARY KEY" },
+  { name: "username", definition: "TEXT NOT NULL" },
+  { name: "email", definition: "TEXT NOT NULL UNIQUE" },
+  { name: "password_hash", definition: "TEXT NOT NULL" },
+  { name: "profile_image", definition: "TEXT DEFAULT ''" },
+  { name: "language", definition: "TEXT DEFAULT 'ta'" },
+  { name: "role", definition: "TEXT DEFAULT 'user'" },
+  { name: "blocked", definition: "INTEGER DEFAULT 0" },
+  { name: "blocked_at", definition: "TEXT" },
+  { name: "blocked_by", definition: "TEXT" },
+  { name: "ban_reason", definition: "TEXT" },
+  { name: "points", definition: "INTEGER DEFAULT 0" },
+  { name: "level", definition: "INTEGER DEFAULT 1" },
+  { name: "reading_streak", definition: "INTEGER DEFAULT 0" },
+  { name: "listening_streak", definition: "INTEGER DEFAULT 0" },
+  { name: "last_active_at", definition: "TEXT" },
+  { name: "created_at", definition: "TEXT DEFAULT (datetime('now'))" },
+  { name: "updated_at", definition: "TEXT DEFAULT (datetime('now'))" },
+];
+
+const COMMENTS_COLUMNS: ColumnDef[] = [
+  { name: "id", definition: "TEXT PRIMARY KEY" },
+  { name: "news_id", definition: "TEXT NOT NULL" },
+  { name: "user_id", definition: "TEXT" },
+  { name: "username", definition: "TEXT NOT NULL" },
+  { name: "avatar", definition: "TEXT DEFAULT ''" },
+  { name: "text", definition: "TEXT NOT NULL" },
+  { name: "parent_id", definition: "TEXT" },
+  { name: "likes", definition: "INTEGER DEFAULT 0" },
+  { name: "liked_by", definition: "TEXT DEFAULT '[]'" },
+  { name: "status", definition: "TEXT DEFAULT 'active'" },
+  { name: "flagged", definition: "INTEGER DEFAULT 0" },
+  { name: "flag_reason", definition: "TEXT" },
+  { name: "created_at", definition: "TEXT DEFAULT (datetime('now'))" },
+  { name: "updated_at", definition: "TEXT DEFAULT (datetime('now'))" },
+];
+
 interface TableSchema {
   tableName: string;
   columns: ColumnDef[];
@@ -127,6 +171,12 @@ function getTableSchemas(): TableSchema[] {
           headline TEXT NOT NULL,
           summary TEXT,
           content TEXT,
+          english_title TEXT,
+          english_headline TEXT,
+          english_summary TEXT,
+          english_content TEXT,
+          translation_provider TEXT,
+          translation_updated_at TEXT,
           source TEXT NOT NULL,
           source_url TEXT,
           source_guid TEXT,
@@ -236,6 +286,64 @@ function getTableSchemas(): TableSchema[] {
           created_at TEXT DEFAULT (datetime('now')),
           updated_at TEXT DEFAULT (datetime('now'))
         );
+      `,
+    },
+    {
+      tableName: "users",
+      columns: USERS_COLUMNS,
+      createSQL: `
+        CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          username TEXT NOT NULL,
+          email TEXT NOT NULL UNIQUE,
+          password_hash TEXT NOT NULL,
+          profile_image TEXT DEFAULT '',
+          language TEXT DEFAULT 'ta',
+          role TEXT DEFAULT 'user',
+          blocked INTEGER DEFAULT 0,
+          blocked_at TEXT,
+          blocked_by TEXT,
+          ban_reason TEXT,
+          points INTEGER DEFAULT 0,
+          level INTEGER DEFAULT 1,
+          reading_streak INTEGER DEFAULT 0,
+          listening_streak INTEGER DEFAULT 0,
+          last_active_at TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
+        CREATE INDEX IF NOT EXISTS idx_users_blocked ON users(blocked);
+        CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
+      `,
+    },
+    {
+      tableName: "comments",
+      columns: COMMENTS_COLUMNS,
+      createSQL: `
+        CREATE TABLE IF NOT EXISTS comments (
+          id TEXT PRIMARY KEY,
+          news_id TEXT NOT NULL,
+          user_id TEXT,
+          username TEXT NOT NULL,
+          avatar TEXT DEFAULT '',
+          text TEXT NOT NULL,
+          parent_id TEXT,
+          likes INTEGER DEFAULT 0,
+          liked_by TEXT DEFAULT '[]',
+          status TEXT DEFAULT 'active',
+          flagged INTEGER DEFAULT 0,
+          flag_reason TEXT,
+          created_at TEXT DEFAULT (datetime('now')),
+          updated_at TEXT DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_comments_news_id ON comments(news_id);
+        CREATE INDEX IF NOT EXISTS idx_comments_user_id ON comments(user_id);
+        CREATE INDEX IF NOT EXISTS idx_comments_status ON comments(status);
+        CREATE INDEX IF NOT EXISTS idx_comments_parent_id ON comments(parent_id);
+        CREATE INDEX IF NOT EXISTS idx_comments_flagged ON comments(flagged);
       `,
     },
   ];

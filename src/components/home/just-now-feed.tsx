@@ -1,30 +1,14 @@
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
-import { Clock, Play } from "lucide-react";
+import { Play } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getArticleHeadlineText, getArticleDisplayText, getCategoryDisplayText, getArticleContentText } from "@/lib/news-text";
+import { useLanguage } from "@/components/language-provider";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
-
-function relativeTime(dateStr: string): string {
-  try {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return "Just now";
-    if (mins === 1) return "1 min ago";
-    if (mins < 60) return `${mins} mins ago`;
-    const hours = Math.floor(mins / 60);
-    if (hours === 1) return "1 hour ago";
-    if (hours < 24) return `${hours} hours ago`;
-    const days = Math.floor(hours / 24);
-    return `${days} day${days > 1 ? "s" : ""} ago`;
-  } catch {
-    return "";
-  }
-}
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -47,6 +31,7 @@ export default function JustNowFeed() {
   const articles = useNewsStore((s) => s.articles);
   const { playNews } = useAppStore();
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
+  const { language, t, category: translateCategory, relativeTime } = useLanguage();
   const [, setTick] = useState(0);
 
   useEffect(() => {
@@ -63,7 +48,7 @@ export default function JustNowFeed() {
   );
 
   const handleListen = (item: NewsItem) => {
-    setAudioLanguage("ta");
+    setAudioLanguage(language);
     const queued = toQueueItem(item);
     playNews(queued, 0, [queued]);
   };
@@ -76,15 +61,15 @@ export default function JustNowFeed() {
         <div className="flex items-center gap-2 mb-4">
           <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
           <h2 className="text-sm font-black uppercase tracking-[0.12em] text-foreground">
-            Just Now
+            {t("home.justNow")}
           </h2>
           <div className="h-px flex-1 bg-border" />
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-          {sorted.map((item, i) => {
+          {sorted.map((item) => {
             const time = relativeTime(item.publishedAt);
-            const isRecent = time.includes("min") || time === "Just now";
+            const isRecent = time.includes("நிமிடம்") || time.includes("min") || time === t("time.justNow");
             return (
               <div
                 key={item.id}
@@ -102,14 +87,14 @@ export default function JustNowFeed() {
                   <div className="flex items-center gap-1.5 mb-0.5">
                     {item.category && (
                       <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-foreground-secondary/50">
-                        {getCategoryDisplayText(item.category, "en")}
+                        {translateCategory(item.category) || getCategoryDisplayText(item.category, language)}
                       </span>
                     )}
                     <span className="text-[9px] text-foreground-secondary/30">·</span>
                     <span className="text-[9px] text-foreground-secondary/40">{time}</span>
                   </div>
                   <h3 className="text-xs font-semibold leading-snug text-foreground group-hover:text-red-600 transition-colors line-clamp-2">
-                    {getArticleHeadlineText(item, "ta")}
+                    {getArticleHeadlineText(item, language)}
                   </h3>
                   <div className="flex items-center gap-2 mt-1.5">
                     <span className="text-[9px] text-foreground-secondary/40 truncate">
@@ -118,7 +103,7 @@ export default function JustNowFeed() {
                     <button
                       onClick={() => handleListen(item)}
                       className="ml-auto shrink-0 p-1 rounded text-foreground-secondary/40 hover:text-accent hover:bg-accent/10 transition-colors"
-                      aria-label="Listen"
+                      aria-label={t("common.listen")}
                     >
                       <Play size={11} fill="currentColor" />
                     </button>

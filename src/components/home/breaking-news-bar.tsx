@@ -1,29 +1,15 @@
 "use client";
 
-import { useMemo, useState, useEffect, useCallback } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { useNewsStore } from "@/store/news-store";
 import { getArticleHeadlineText } from "@/lib/news-text";
-import type { NewsItem } from "@/types";
-
-function relativeTime(dateStr: string): string {
-  try {
-    const diff = Date.now() - new Date(dateStr).getTime();
-    const mins = Math.floor(diff / 60000);
-    if (mins < 1) return "now";
-    if (mins < 60) return `${mins}m ago`;
-    const hours = Math.floor(mins / 60);
-    if (hours < 24) return `${hours}h ago`;
-    return `${Math.floor(hours / 24)}d ago`;
-  } catch {
-    return "";
-  }
-}
+import { useLanguage } from "@/components/language-provider";
 
 export default function BreakingNewsBar() {
   const articles = useNewsStore((s) => s.articles);
+  const { language, t, relativeTime } = useLanguage();
   const [currentIndex, setCurrentIndex] = useState(0);
-  const [timeLabel, setTimeLabel] = useState("");
 
   const breakingItems = useMemo(
     () => articles.filter((n) => n.isBreaking || n.retention === "breaking"),
@@ -37,22 +23,16 @@ export default function BreakingNewsBar() {
 
   useEffect(() => {
     if (items.length === 0) return;
-    const el = items[currentIndex % items.length];
-    setTimeLabel(relativeTime(el.publishedAt));
     const ticker = setInterval(() => {
       setCurrentIndex((i) => (i + 1) % items.length);
     }, 4000);
-    const clock = setInterval(() => {
-      const idx = currentIndex % items.length;
-      setTimeLabel(relativeTime(items[idx].publishedAt));
-    }, 30000);
     return () => {
       clearInterval(ticker);
-      clearInterval(clock);
     };
-  }, [items, currentIndex]);
+  }, [items.length]);
 
   const current = items[currentIndex % items.length];
+  const timeLabel = current ? relativeTime(current.publishedAt, true) : "";
 
   if (items.length === 0) return null;
 
@@ -62,7 +42,7 @@ export default function BreakingNewsBar() {
         <div className="flex items-center gap-1.5 shrink-0">
           <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
           <span className="text-[10px] font-black uppercase tracking-[0.12em] text-red-500">
-            BREAKING
+            {t("home.breaking")}
           </span>
         </div>
         <div className="flex-1 min-w-0 overflow-hidden relative h-full flex items-center">
@@ -75,7 +55,7 @@ export default function BreakingNewsBar() {
             className="flex items-center gap-3 whitespace-nowrap"
           >
             <span className="text-sm font-semibold text-foreground truncate">
-              {current ? getArticleHeadlineText(current, "ta") : ""}
+              {current ? getArticleHeadlineText(current, language) : ""}
             </span>
             <span className="text-[10px] text-foreground-secondary/50 shrink-0">
               {timeLabel}

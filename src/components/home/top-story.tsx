@@ -7,23 +7,10 @@ import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getArticleHeadlineText, getArticleDisplayText, getCategoryDisplayText, getArticleContentText } from "@/lib/news-text";
-import SafeImage from "@/components/safe-image";
-import { getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { useLanguage } from "@/components/language-provider";
+import { getCategoryGradient } from "@/lib/category-gradients";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
-
-function formatDeskTime(dateStr: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-IN", {
-      day: "2-digit",
-      month: "short",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(dateStr));
-  } catch {
-    return dateStr;
-  }
-}
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -46,6 +33,7 @@ export default function TopStory() {
   const articles = useNewsStore((s) => s.articles);
   const { playNews } = useAppStore();
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
+  const { language, t, category: categoryLabel, date } = useLanguage();
 
   const top = useMemo(() => {
     const breaking = articles.filter((n) => n.isBreaking || n.retention === "breaking");
@@ -56,7 +44,7 @@ export default function TopStory() {
 
   const handleListen = () => {
     if (!top) return;
-    setAudioLanguage("ta");
+    setAudioLanguage(language);
     const queued = toQueueItem(top);
     playNews(queued, 0, [queued]);
   };
@@ -64,6 +52,7 @@ export default function TopStory() {
   if (!top) return null;
 
   const duration = top.audioDuration;
+  const gradient = getCategoryGradient(top.category);
 
   return (
     <section className="border-b border-border">
@@ -75,21 +64,26 @@ export default function TopStory() {
           transition={{ duration: 0.4 }}
           className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8"
         >
-          <div className="relative aspect-[16/9] lg:aspect-auto lg:h-full min-h-[280px] rounded-lg overflow-hidden bg-surface border border-border">
-            <SafeImage
-              src={top.aiImageUrl}
-              aiSrc={top.imageUrl}
-              fallbackSrc={getCategoryFallbackImageUrl(top.category, true)}
-              alt=""
-              className="w-full h-full object-cover"
-              fallback={<div className="w-full h-full flex items-center justify-center text-foreground-secondary/20 text-6xl">📰</div>}
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent" />
+          <div
+            className="relative aspect-[16/9] min-h-[280px] overflow-hidden rounded-lg border border-border lg:aspect-auto lg:h-full"
+            style={{ background: gradient.background }}
+          >
+            <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
             {top.category && (
-              <span className="absolute top-3 left-3 inline-flex items-center rounded-sm bg-red-600 px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.12em] text-white">
-                {getCategoryDisplayText(top.category, "en")}
+              <span
+                className="absolute left-3 top-3 inline-flex items-center rounded px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white shadow-sm"
+                style={{ background: gradient.badge }}
+              >
+                {categoryLabel(top.category) || getCategoryDisplayText(top.category, language)}
               </span>
             )}
+            <span
+              className="absolute bottom-3 left-3 rounded-full bg-white/70 px-3 py-1 text-[10px] font-bold backdrop-blur-sm"
+              style={{ color: gradient.ink }}
+            >
+              {top.source || t("common.news")}
+            </span>
           </div>
 
           <div className="flex flex-col justify-center gap-4">
@@ -98,16 +92,16 @@ export default function TopStory() {
               <span className="w-1 h-1 rounded-full bg-foreground-secondary/30" />
               <span className="flex items-center gap-1">
                 <Clock size={10} />
-                {formatDeskTime(top.publishedAt)}
+                {date(top.publishedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
               </span>
             </div>
 
             <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-tight text-foreground">
-              {getArticleHeadlineText(top, "ta")}
+              {getArticleHeadlineText(top, language)}
             </h1>
 
             <p className="text-sm leading-7 text-foreground-secondary/80 line-clamp-3">
-              {getArticleDisplayText(top, "ta")}
+              {getArticleDisplayText(top, language)}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
@@ -116,14 +110,14 @@ export default function TopStory() {
                 className="inline-flex items-center gap-2 rounded-sm bg-red-600 px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-white hover:bg-red-700 transition-colors"
               >
                 <Play size={14} fill="currentColor" />
-                Listen Now
+                {t("common.listenNow")}
               </button>
               <button
                 onClick={handleListen}
                 className="inline-flex items-center gap-2 rounded-sm border border-border px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-foreground-secondary hover:text-foreground hover:border-foreground/30 transition-colors"
               >
                 <ExternalLink size={14} />
-                Open Article
+                {t("common.openArticle")}
               </button>
               {duration && (
                 <span className="flex items-center gap-1.5 text-[10px] text-foreground-secondary/50">

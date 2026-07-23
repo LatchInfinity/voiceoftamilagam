@@ -1,12 +1,10 @@
 "use client";
 
-import { useCallback } from "react";
-import { usePathname } from "next/navigation";
+import { useMemo } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
-import SafeImage from "@/components/safe-image";
-import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
+import { useLanguage } from "@/components/language-provider";
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds <= 0) return "0:00";
@@ -16,10 +14,8 @@ function formatTime(seconds: number): string {
 }
 
 export default function NewspaperMiniPlayer() {
-  const activeNav = useAppStore((s) => s.activeNav);
   const track = useAudioStore((s) => s.currentTrack);
   const title = useAudioStore((s) => s.title);
-  const thumbnail = useAudioStore((s) => s.thumbnail);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const isLoading = useAudioStore((s) => s.isLoading);
   const isPopupOpen = useAudioStore((s) => s.isPopupOpen);
@@ -30,103 +26,96 @@ export default function NewspaperMiniPlayer() {
   const prev = useAudioStore((s) => s.prev);
   const next = useAudioStore((s) => s.next);
   const reset = useAudioStore((s) => s.reset);
-  const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
+  const { t } = useLanguage();
 
-  const openPopup = useCallback(() => setPopupOpen(true), [setPopupOpen]);
-  const pathname = usePathname();
-  const isOnAudioNewsPage = activeNav === "audio-news" || pathname === "/audio-news";
+  const displayTitle = title || track?.headline || t("common.news");
+  const metaLabel = useMemo(() => {
+    if (!track) return "";
+    const source = track.source || track.category || t("common.news");
+    const length = duration > 0 ? formatTime(duration) : "";
+    return [source, length].filter(Boolean).join(" · ");
+  }, [duration, t, track]);
 
-  if (!track || isOnAudioNewsPage) return null;
+  if (!track) return null;
 
   return (
     <AnimatePresence>
       {!isPopupOpen && (
         <motion.div
-          role="button"
-          tabIndex={0}
+          role="region"
           initial={{ opacity: 0, y: 28 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 28 }}
           transition={{ type: "spring", stiffness: 320, damping: 28 }}
-          onClick={openPopup}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              openPopup();
-            }
-          }}
-          className="fixed inset-x-3 bottom-3 z-50 mx-auto flex max-w-3xl items-center gap-3 rounded-lg border border-slate-200/20 bg-slate-950/92 p-2.5 text-left text-white shadow-2xl shadow-black/35 backdrop-blur-xl sm:bottom-5 sm:p-3"
-          aria-label="Open audio player"
+          className="fixed inset-x-0 bottom-0 z-[160] hidden min-h-11 border-t border-white/10 bg-[#11100d] text-left text-white shadow-[0_-14px_38px_rgba(0,0,0,0.28)] md:block"
+          aria-label={t("common.openAudioPlayer")}
         >
-          <span className="relative h-12 w-12 shrink-0 overflow-hidden rounded-md bg-white/10 sm:h-14 sm:w-14">
-            <SafeImage
-              src={thumbnail}
-              alt=""
-              className="h-full w-full object-cover"
-            />
-          </span>
-
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold leading-5">{title}</span>
-            <span className="mt-1 flex items-center gap-2 text-[11px] tabular-nums text-white/55">
-              <span>{isLoading ? "Loading" : isPlaying ? "Playing" : "Paused"}</span>
-              <span>{formatTime(currentTime)} / {formatTime(duration)}</span>
-            </span>
-            <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-white/10">
-              <span className="block h-full rounded-full bg-teal-400" style={{ width: `${progress}%` }} />
-            </span>
-          </span>
-
-          <span className="flex shrink-0 items-center gap-1.5">
+          <span className="absolute inset-x-0 top-0 h-px bg-white/10" aria-hidden="true" />
+          <span className="absolute inset-x-0 top-0 h-px bg-[var(--color-accent)]" style={{ width: `${progress}%` }} aria-hidden="true" />
+          <span className="mx-auto flex h-11 max-w-7xl items-center gap-3 px-4">
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                prev();
-              }}
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75"
-              aria-label="Previous article"
+              onClick={prev}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white/70 transition-colors hover:bg-white/[0.1] hover:text-white"
+              aria-label={t("common.previousArticle")}
+              title={t("common.previousArticle")}
             >
-              <SkipBack size={16} />
+              <SkipBack size={12} fill="currentColor" />
             </button>
+
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                toggle();
-              }}
-              className="grid h-11 w-11 place-items-center rounded-full bg-teal-400 text-slate-950"
-              aria-label={isPlaying ? "Pause audio" : "Play audio"}
+              onClick={toggle}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--color-accent)] text-white shadow-sm transition-colors hover:bg-[var(--color-accent-soft)]"
+              aria-label={isPlaying ? t("common.pauseAudio") : t("common.playAudio")}
+              title={isPlaying ? t("common.pauseAudio") : t("common.playAudio")}
             >
               {isLoading ? (
-                <span className="h-4 w-4 rounded-full border-2 border-slate-950/25 border-t-slate-950 animate-spin" />
+                <span className="h-3 w-3 rounded-full border-2 border-white/35 border-t-white animate-spin" />
               ) : isPlaying ? (
-                <Pause size={20} fill="currentColor" />
+                <Pause size={12} fill="currentColor" />
               ) : (
-                <Play size={20} fill="currentColor" />
+                <Play size={12} fill="currentColor" />
               )}
             </button>
+
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                next();
-              }}
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75"
-              aria-label="Next article"
+              onClick={next}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white/70 transition-colors hover:bg-white/[0.1] hover:text-white"
+              aria-label={t("common.nextArticle")}
+              title={t("common.nextArticle")}
             >
-              <SkipForward size={16} />
+              <SkipForward size={12} fill="currentColor" />
             </button>
+
+            <span className="min-w-0 flex-1">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 text-[10px] font-black text-[var(--color-accent-soft)]">
+                  {isPlaying ? t("common.nowPlaying") : isLoading ? t("common.loading") : t("common.paused")}
+                </span>
+                <span className="shrink-0 text-white/35">·</span>
+                <span className="truncate text-[11px] font-semibold leading-none text-white">
+                  {displayTitle}
+                </span>
+              </span>
+              <span className="mt-0.5 block truncate text-[9px] font-medium leading-none text-white/45">
+                {metaLabel}
+              </span>
+            </span>
+
+            <span className="shrink-0 font-mono text-[10px] tabular-nums text-white/50">
+              {formatTime(currentTime)} / {formatTime(duration)}
+            </span>
+
             <button
               type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                reset();
-              }}
-              className="grid h-9 w-9 place-items-center rounded-full border border-white/10 bg-white/5 text-white/75"
-              aria-label="Close audio player"
+              onClick={reset}
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-white/10 bg-white/[0.06] text-white/70 transition-colors hover:border-red-400/40 hover:bg-red-500/15 hover:text-red-100"
+              aria-label={t("common.close")}
+              title={t("common.close")}
             >
-              <X size={16} />
+              <X size={12} />
             </button>
           </span>
         </motion.div>

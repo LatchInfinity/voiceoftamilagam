@@ -7,8 +7,8 @@ import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText } from "@/lib/news-text";
-import SafeImage from "@/components/safe-image";
-import { getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { useLanguage } from "@/components/language-provider";
+import { getCategoryGradient } from "@/lib/category-gradients";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -39,7 +39,7 @@ export default function AudioNewsStrip() {
   const addToast = useAppStore((s) => s.addToast);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const language = useAudioStore((s) => s.language);
+  const { language, setLanguage: setAppLanguage, t, category: translateCategory } = useLanguage();
   const currentTrack = useAudioStore((s) => s.currentTrack);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const toggle = useAudioStore((s) => s.toggle);
@@ -74,23 +74,23 @@ export default function AudioNewsStrip() {
 
     try {
       await navigator.clipboard.writeText(url);
-      addToast("Link copied ✓");
+      addToast(t("toasts.linkCopied"));
     } catch {
-      addToast("Could not copy link", "error");
+      addToast(t("toasts.copyFailed"), "error");
     }
-  }, [addToast, language, updateDailyTask]);
+  }, [addToast, language, t, updateDailyTask]);
 
   const toggleSave = useCallback((item: NewsItem) => {
     if (savedArticles.includes(item.id)) {
       unsaveArticle(item.id);
-      addToast("Article removed from saved");
+      addToast(t("toasts.articleRemoved"));
       return;
     }
 
     saveArticle(item.id);
-    addToast("Article saved ✓");
+    addToast(t("toasts.articleSaved"));
     updateDailyTask("save-articles", 1);
-  }, [addToast, saveArticle, savedArticles, unsaveArticle, updateDailyTask]);
+  }, [addToast, saveArticle, savedArticles, t, unsaveArticle, updateDailyTask]);
 
   if (recent.length === 0) return null;
 
@@ -100,21 +100,21 @@ export default function AudioNewsStrip() {
         <div className="flex items-center gap-2 mb-4">
           <Radio size={16} className="text-red-600" />
           <h2 className="text-sm font-black uppercase tracking-[0.12em] text-foreground">
-            Today&apos;s Audio News
+            {t("home.todaysAudioNews")}
           </h2>
           <div className="h-px flex-1 bg-border" />
           <div className="flex items-center gap-1">
             <button
               onClick={() => scroll(-1)}
               className="p-1 rounded text-foreground-secondary/40 hover:text-foreground hover:bg-surface transition-colors"
-              aria-label="Scroll left"
+              aria-label={t("common.scrollLeft")}
             >
               <ChevronLeft size={14} />
             </button>
             <button
               onClick={() => scroll(1)}
               className="p-1 rounded text-foreground-secondary/40 hover:text-foreground hover:bg-surface transition-colors"
-              aria-label="Scroll right"
+              aria-label={t("common.scrollRight")}
             >
               <ChevronRight size={14} />
             </button>
@@ -128,22 +128,25 @@ export default function AudioNewsStrip() {
           {recent.map((item, itemIndex) => {
             const isCurrent = currentTrack?.id === item.id;
             const isSaved = savedArticles.includes(item.id);
-            const languageLabel = language === "ta" ? "Switch voice to English" : "Switch voice to Tamil";
+            const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
+            const gradient = getCategoryGradient(item.category);
             return (
               <div
                 key={item.id}
                 className="group w-[260px] shrink-0 rounded-lg border border-border overflow-hidden hover:border-red-600/30 hover:shadow-md transition-all bg-surface"
               >
-                <div className="relative aspect-[16/9] overflow-hidden bg-surface-secondary">
-                  <SafeImage
-                    src={item.aiImageUrl}
-                    aiSrc={item.imageUrl}
-                    fallbackSrc={getCategoryFallbackImageUrl(item.category, true)}
-                    alt=""
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    fallback={<div className="w-full h-full flex items-center justify-center text-3xl text-foreground-secondary/20">🎧</div>}
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                <div
+                  className="relative aspect-[16/9] overflow-hidden"
+                  style={{ background: gradient.background }}
+                >
+                  <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+                  <span
+                    className="absolute left-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
+                    style={{ background: gradient.badge }}
+                  >
+                    {translateCategory(item.category)}
+                  </span>
                   <button
                     onClick={() => {
                       if (isCurrent) {
@@ -155,7 +158,7 @@ export default function AudioNewsStrip() {
                       }
                     }}
                     className="absolute bottom-2 left-2 p-2 rounded-full bg-red-600 text-white hover:bg-red-700 transition-colors shadow-lg"
-                    aria-label={isCurrent && isPlaying ? "Pause" : "Play"}
+                    aria-label={isCurrent && isPlaying ? t("common.pause") : t("common.play")}
                   >
                     {isCurrent && isPlaying ? (
                       <Pause size={14} fill="currentColor" />
@@ -164,7 +167,7 @@ export default function AudioNewsStrip() {
                     )}
                   </button>
                   {item.audioDuration && (
-                    <span className="absolute bottom-2 right-2 text-[9px] font-semibold text-white/70 bg-black/50 px-1.5 py-0.5 rounded">
+                    <span className="absolute bottom-2 right-2 rounded bg-black/35 px-1.5 py-0.5 text-[9px] font-semibold text-white">
                       {item.audioDuration}
                     </span>
                   )}
@@ -181,9 +184,9 @@ export default function AudioNewsStrip() {
                         rel="noopener noreferrer"
                         onClick={(e) => e.stopPropagation()}
                         className="inline-flex min-w-0 items-center gap-1 text-[9px] font-semibold text-foreground-secondary/50 transition-colors hover:text-accent"
-                        aria-label={`Open original source: ${item.source || "news source"}`}
+                        aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
                       >
-                        <span className="truncate">{item.source || "Source"}</span>
+                        <span className="truncate">{item.source || t("common.source")}</span>
                         <ExternalLink size={10} className="shrink-0" />
                       </a>
                     ) : (
@@ -195,7 +198,9 @@ export default function AudioNewsStrip() {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setAudioLanguage(language === "ta" ? "en" : "ta");
+                          const next = language === "ta" ? "en" : "ta";
+                          setAppLanguage(next);
+                          setAudioLanguage(next);
                         }}
                         className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
                         aria-label={languageLabel}
@@ -210,7 +215,7 @@ export default function AudioNewsStrip() {
                           void shareArticle(item);
                         }}
                         className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                        aria-label="Share article"
+                        aria-label={t("common.share")}
                       >
                         <Share2 size={12} />
                       </button>
@@ -222,7 +227,7 @@ export default function AudioNewsStrip() {
                         }}
                         className="grid h-7 w-7 place-items-center rounded-full transition-colors hover:bg-accent/10"
                         style={{ color: isSaved ? "var(--color-accent)" : "color-mix(in oklab, var(--color-foreground-secondary) 50%, transparent)" }}
-                        aria-label={isSaved ? "Unsave article" : "Save article"}
+                        aria-label={isSaved ? t("common.saved") : t("common.save")}
                       >
                         {isSaved ? <BookmarkCheck size={12} style={{ fill: "var(--color-accent)" }} /> : <Bookmark size={12} />}
                       </button>
