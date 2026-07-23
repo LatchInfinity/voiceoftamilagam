@@ -1,28 +1,37 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import {
-  Bell,
   Bookmark,
-  ChevronUp,
-  Clock,
+  BookmarkCheck,
+  Camera,
+  Eye,
+  EyeOff,
+  ExternalLink,
   Headphones,
   Home,
+  Languages,
+  Lock,
   Newspaper,
   Pause,
   Play,
+  Plus,
+  Radio,
   RefreshCw,
   Search,
-  Target,
+  Share2,
+  Trash2,
+  Upload,
   User,
   X,
 } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
-import { useAudioStore } from "@/store/audio-store";
+import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { MobileNewspaperView } from "@/components/newspaper/newspaper-intro";
-import LanguageSwitcher from "@/components/language-switcher";
+import NewsReactions from "@/components/news-reactions";
 import { useLanguage } from "@/components/language-provider";
 import type { QueueItem } from "@/lib/audio-engine";
 import {
@@ -31,31 +40,36 @@ import {
   getArticleHeadlineText,
   getCategoryDisplayText,
 } from "@/lib/news-text";
-import { getCategoryFallbackImageUrl } from "@/lib/category-images";
+import { getCategoryGradient } from "@/lib/category-gradients";
+import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
+import { knownMessageKey } from "@/lib/i18n";
 import type { NewsItem } from "@/types";
 
-const QUICK_CATEGORIES = [
-  { id: "all", labelKey: "common.all", terms: [] },
-  { id: "politics", labelKey: "categories.politics", terms: ["தமிழ்நாடு அரசியல்", "அரசியல்", "Politics"] },
-  { id: "business", labelKey: "categories.business", terms: ["தமிழ்நாடு வணிகம்", "வணிகம்", "Business"] },
-  { id: "education", labelKey: "categories.education", terms: ["தமிழ்நாடு கல்வி", "கல்வி", "Education", "school", "college"] },
-  { id: "crime", labelKey: "categories.crime", terms: ["தமிழ்நாடு குற்றம்", "குற்றம்", "Crime", "Police", "Court"] },
-  { id: "transport", labelKey: "categories.transport", terms: ["தமிழ்நாடு போக்குவரத்து", "போக்குவரத்து", "Railway", "Train", "Metro", "Bus"] },
-  { id: "local", labelKey: "categories.local", terms: ["தமிழ்நாடு உள்ளூர்", "உள்ளூர்", "Local", "Tamil Nadu"] },
-  { id: "sports", labelKey: "categories.sports", terms: ["தமிழ்நாடு விளையாட்டு", "விளையாட்டு", "Sports", "Cricket"] },
-  { id: "technology", labelKey: "categories.technology", terms: ["தமிழ்நாடு தொழில்நுட்பம்", "தொழில்நுட்பம்", "Technology", "AI"] },
-  { id: "cinema", labelKey: "common.news", terms: ["சினிமா", "திரைப்பட", "Cinema", "Movie", "Film"] },
-] as const;
+const PROFILE_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
+const PROFILE_IMAGE_MAX_SIZE = 5 * 1024 * 1024;
 
-const DISTRICTS = ["Chennai", "Coimbatore", "Madurai", "Salem", "Trichy", "Tirunelveli"] as const;
+const MOBILE_CATEGORY_FILTERS = [
+  { id: "all", category: "all", label: { en: "All topics", ta: "அனைத்தும்" }, terms: [] },
+  { id: "business", category: "தமிழ்நாடு வணிகம்", label: { en: "Economy", ta: "வணிகம்" }, terms: ["தமிழ்நாடு வணிகம்", "வணிகம்", "Business", "Economy"] },
+  { id: "technology", category: "தமிழ்நாடு தொழில்நுட்பம்", label: { en: "Technology", ta: "தொழில்நுட்பம்" }, terms: ["தமிழ்நாடு தொழில்நுட்பம்", "தொழில்நுட்பம்", "Technology", "AI"] },
+  { id: "politics", category: "தமிழ்நாடு அரசியல்", label: { en: "Politics", ta: "அரசியல்" }, terms: ["தமிழ்நாடு அரசியல்", "அரசியல்", "Politics"] },
+  { id: "weather", category: "தமிழ்நாடு வானிலை", label: { en: "Weather", ta: "வானிலை" }, terms: ["தமிழ்நாடு வானிலை", "வானிலை", "Weather", "Rain"] },
+  { id: "transport", category: "தமிழ்நாடு போக்குவரத்து", label: { en: "Transport", ta: "போக்குவரத்து" }, terms: ["தமிழ்நாடு போக்குவரத்து", "போக்குவரத்து", "Railway", "Train", "Metro", "Bus"] },
+  { id: "education", category: "தமிழ்நாடு கல்வி", label: { en: "Education", ta: "கல்வி" }, terms: ["தமிழ்நாடு கல்வி", "கல்வி", "Education", "school", "college"] },
+  { id: "local", category: "தமிழ்நாடு உள்ளூர்", label: { en: "Local", ta: "உள்ளூர்" }, terms: ["தமிழ்நாடு உள்ளூர்", "உள்ளூர்", "Local", "Tamil Nadu"] },
+] as const;
 
 const MOBILE_NAV_ITEMS = [
   { id: "home", labelKey: "nav.home", icon: Home },
-  { id: "audio-news", labelKey: "common.audio", icon: Headphones },
   { id: "newspaper-view", labelKey: "nav.newspaper", icon: Newspaper },
-  { id: "categories", labelKey: "nav.categories", icon: Target },
+  { id: "audio-news", labelKey: "nav.audioNews", icon: Headphones },
+  { id: "saved", labelKey: "nav.saved", icon: Bookmark },
   { id: "profile", labelKey: "nav.profile", icon: User },
 ] as const;
+
+type MobileCategoryId = (typeof MOBILE_CATEGORY_FILTERS)[number]["id"];
+type MobileCategoryFilter = (typeof MOBILE_CATEGORY_FILTERS)[number];
+type MobileNavId = (typeof MOBILE_NAV_ITEMS)[number]["id"] | "categories";
 
 function dedupeById(items: NewsItem[]): NewsItem[] {
   const seen = new Map<string, NewsItem>();
@@ -81,16 +95,22 @@ function toQueueItem(item: NewsItem): QueueItem {
 }
 
 function categoryLabel(item: Pick<NewsItem, "category"> | QueueItem, language: "ta" | "en"): string {
-  return getCategoryDisplayText(item.category, language);
-}
-
-function audioSeconds(item: Pick<NewsItem, "id"> | QueueItem): number {
-  const seed = Array.from(item.id || "kural").reduce((sum, char) => sum + char.charCodeAt(0), 0);
-  return 30 + (seed % 16);
+  return getCategoryDisplayText(item.category || "", language);
 }
 
 function formatDuration(seconds: number): string {
-  return `0:${seconds.toString().padStart(2, "0")}`;
+  const minutes = Math.floor(seconds / 60);
+  const remainingSeconds = seconds % 60;
+  return `${minutes}:${remainingSeconds.toString().padStart(2, "0")}`;
+}
+
+function audioDuration(): string {
+  return formatDuration(NEWS_PREVIEW_DURATION_SECONDS);
+}
+
+function totalDurationLabel(items: NewsItem[]): string {
+  const minutes = Math.max(1, items.length);
+  return `${minutes} min`;
 }
 
 function matchesTerms(item: NewsItem, terms: readonly string[]): boolean {
@@ -106,17 +126,73 @@ function matchesTerms(item: NewsItem, terms: readonly string[]): boolean {
   return terms.some((term) => haystack.includes(term.toLowerCase()));
 }
 
-function districtTerms(district: string): string[] {
-  if (district === "Trichy") return ["trichy", "tiruchirappalli", "திருச்சி"];
-  return [district.toLowerCase(), district];
+function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], language: "ta" | "en"): string {
+  return filter.label[language];
+}
+
+function filterGradient(filter: MobileCategoryFilter, items: NewsItem[] = []) {
+  const matchedItem = filter.id === "all" ? undefined : items.find((item) => matchesTerms(item, filter.terms));
+  return getCategoryGradient(matchedItem?.category || filter.category);
+}
+
+function filterChipStyle(filter: MobileCategoryFilter, items: NewsItem[], active: boolean): CSSProperties {
+  const gradient = filterGradient(filter, items);
+  return {
+    "--chip-bg": gradient.background,
+    "--chip-ink": gradient.ink,
+    "--chip-border": active
+      ? gradient.badge
+      : `color-mix(in oklab, ${gradient.badge} 34%, var(--mobile-border))`,
+    "--chip-shadow": active
+      ? `0 7px 16px color-mix(in oklab, ${gradient.badge} 26%, transparent)`
+      : "0 2px 8px rgba(69, 47, 31, 0.04)",
+  } as CSSProperties;
+}
+
+function filterTileStyle(filter: MobileCategoryFilter, items: NewsItem[]): CSSProperties {
+  const gradient = filterGradient(filter, items);
+  return {
+    "--topic-bg": gradient.background,
+    "--topic-ink": gradient.ink,
+    "--topic-border": `color-mix(in oklab, ${gradient.badge} 42%, var(--mobile-border))`,
+  } as CSSProperties;
+}
+
+function greetingFor(language: "ta" | "en", username?: string): string {
+  const hour = new Date().getHours();
+  const name = username?.trim().split(/\s+/)[0] || (language === "ta" ? "நண்பரே" : "Reader");
+  if (language === "ta") {
+    if (hour < 12) return `காலை வணக்கம், ${name}`;
+    if (hour < 17) return `மதிய வணக்கம், ${name}`;
+    return `மாலை வணக்கம், ${name}`;
+  }
+  if (hour < 12) return `Good morning, ${name}`;
+  if (hour < 17) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
+}
+
+function resolveNav(activeNav: string): MobileNavId {
+  if (
+    activeNav === "audio-news"
+    || activeNav === "newspaper-view"
+    || activeNav === "saved"
+    || activeNav === "profile"
+    || activeNav === "categories"
+  ) {
+    return activeNav;
+  }
+  return "home";
 }
 
 export default function MobileHome() {
-  const { language, t } = useLanguage();
+  const { language, setLanguage, t, category: translateCategory, date } = useLanguage();
   const activeNav = useAppStore((s) => s.activeNav);
   const setActiveNav = useAppStore((s) => s.setActiveNav);
   const playNews = useAppStore((s) => s.playNews);
   const savedArticles = useAppStore((s) => s.savedArticles);
+  const saveArticle = useAppStore((s) => s.saveArticle);
+  const unsaveArticle = useAppStore((s) => s.unsaveArticle);
+  const addToast = useAppStore((s) => s.addToast);
 
   const articles = useNewsStore((s) => s.articles);
   const refreshNews = useNewsStore((s) => s.refresh);
@@ -126,20 +202,27 @@ export default function MobileHome() {
   const acceptNewArticles = useNewsStore((s) => s.acceptNewArticles);
 
   const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
-  const currentTrack = useAudioStore((s) => s.currentTrack);
+  const setPreviewMode = useAudioStore((s) => s.setPreviewMode);
+  const setAudioLanguage = useAudioStore((s) => s.setLanguage);
 
   const currentUser = useUserStore((s) => s.currentUser);
+  const changePassword = useUserStore((s) => s.changePassword);
+  const updateProfileImage = useUserStore((s) => s.updateProfileImage);
+  const removeProfileImage = useUserStore((s) => s.removeProfileImage);
+  const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
+  const trackReading = useUserStore((s) => s.trackReading);
 
-  const [selectedCategory, setSelectedCategory] = useState<(typeof QUICK_CATEGORIES)[number]["id"]>("all");
+  const [selectedCategory, setSelectedCategory] = useState<MobileCategoryId>("all");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [profilePanel, setProfilePanel] = useState<"picture" | "password" | null>(null);
 
   const newsData = useMemo(
     () => dedupeById(articles.filter((item) => item.retention !== "archived")),
     [articles],
   );
 
-  const selectedCategoryConfig = QUICK_CATEGORIES.find((cat) => cat.id === selectedCategory) || QUICK_CATEGORIES[0];
+  const selectedCategoryConfig = MOBILE_CATEGORY_FILTERS.find((cat) => cat.id === selectedCategory) || MOBILE_CATEGORY_FILTERS[0];
 
   const filteredNews = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -158,50 +241,80 @@ export default function MobileHome() {
     });
   }, [language, newsData, query, selectedCategory, selectedCategoryConfig.terms]);
 
-  const featured = filteredNews[0] || newsData[0];
-  const trending = useMemo(() => {
-    const priority = filteredNews.filter((item) => item.trending || item.isBreaking);
-    return dedupeById([...priority, ...filteredNews]).filter((item) => item.id !== featured?.id).slice(0, 8);
-  }, [featured?.id, filteredNews]);
+  const featured = filteredNews.find((item) => item.isBreaking || item.trending) || filteredNews[0];
   const latest = filteredNews.slice(0, 18);
-  const districtCards = useMemo(() => {
-    return DISTRICTS.map((district) => {
-      const terms = districtTerms(district);
-      const districtItems = newsData.filter((item) => {
-        const haystack = [item.district, item.headline, item.summary, item.sourceUrl].filter(Boolean).join(" ").toLowerCase();
-        return terms.some((term) => haystack.includes(term.toLowerCase()));
-      });
-      return {
-        district,
-        count: districtItems.length,
-        item: districtItems[0] || newsData[0],
-      };
-    }).filter((card) => Boolean(card.item));
+  const orbitItems = useMemo(
+    () => latest.filter((item) => item.id !== featured?.id).slice(0, 5),
+    [featured?.id, latest],
+  );
+  const savedItems = useMemo(
+    () => dedupeById(newsData.filter((item) => savedArticles.includes(item.id))),
+    [newsData, savedArticles],
+  );
+  const groupedSections = useMemo(() => {
+    return TAMIL_NADU_NEWS_CATEGORIES.map((cat) => ({
+      category: cat,
+      items: newsData
+        .filter((item) => item.category === cat)
+        .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+        .slice(0, 3),
+    })).filter((group) => group.items.length > 0);
   }, [newsData]);
 
-  const recommended = useMemo(() => {
-    const currentCategory = currentTrack?.category;
-    const sameCategory = currentCategory
-      ? newsData.filter((item) => item.category === currentCategory && item.id !== currentTrack.id)
-      : [];
-    const categoryBased = selectedCategory === "all" ? [] : filteredNews.slice(4);
-    return dedupeById([...sameCategory, ...categoryBased, ...newsData.slice(6)]).slice(0, 8);
-  }, [currentTrack, filteredNews, newsData, selectedCategory]);
+  const visibleSections = selectedCategory === "all"
+    ? groupedSections.slice(0, 5)
+    : groupedSections.filter((group) => matchesTerms(group.items[0], selectedCategoryConfig.terms)).slice(0, 2);
 
-  const playItem = (item: NewsItem, queue: NewsItem[] = latest, index = 0) => {
+  const nav = resolveNav(activeNav);
+
+  const playItem = useCallback((item: NewsItem, queue: NewsItem[] = latest, index = 0) => {
     const scopedQueue = queue.length > 0 ? queue : [item];
     const queueIndex = Math.max(0, Math.min(index, scopedQueue.length - 1));
-    useAudioStore.getState().setPreviewMode(true, 30);
+    setPreviewMode(true, NEWS_PREVIEW_DURATION_SECONDS);
+    setAudioLanguage(language);
+    trackReading();
     playNews(toQueueItem(item), queueIndex, scopedQueue.map(toQueueItem));
     setPopupOpen(false);
-  };
+  }, [language, latest, playNews, setAudioLanguage, setPopupOpen, setPreviewMode, trackReading]);
 
-  const nav = activeNav === "audio-news"
-    || activeNav === "newspaper-view"
-    || activeNav === "categories"
-    || activeNav === "profile"
-    ? activeNav
-    : "home";
+  const playAll = useCallback((items: NewsItem[]) => {
+    if (!items[0]) return;
+    playItem(items[0], items, 0);
+  }, [playItem]);
+
+  const toggleSave = useCallback((item: NewsItem) => {
+    if (savedArticles.includes(item.id)) {
+      unsaveArticle(item.id);
+      addToast(t("toasts.articleRemoved"));
+      return;
+    }
+    saveArticle(item.id);
+    addToast(t("toasts.articleSaved"));
+    updateDailyTask("save-articles", 1);
+  }, [addToast, saveArticle, savedArticles, t, unsaveArticle, updateDailyTask]);
+
+  const shareItem = useCallback(async (item: NewsItem) => {
+    updateDailyTask("share-article", 1);
+    const title = getArticleHeadlineText(item, language);
+    const text = getArticleDisplayText(item, language);
+    const url = item.sourceUrl || (typeof window !== "undefined" ? window.location.href : "");
+
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({ title, text, url });
+        return;
+      } catch (err: unknown) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      addToast(t("toasts.linkCopied"));
+    } catch {
+      addToast(t("toasts.copyFailed"), "error");
+    }
+  }, [addToast, language, t, updateDailyTask]);
 
   useEffect(() => {
     const syncNewspaperUrl = () => {
@@ -230,61 +343,103 @@ export default function MobileHome() {
       <MobileTopHeader
         query={query}
         searchOpen={searchOpen}
+        username={currentUser?.username}
         hasNewArticles={hasNewArticles}
         newArticlesCount={newArticlesCount}
         onQueryChange={setQuery}
         onToggleSearch={() => setSearchOpen((open) => !open)}
-        onNotification={hasNewArticles ? acceptNewArticles : undefined}
+        onHome={() => setActiveNav("home")}
+        onProfile={() => setActiveNav("profile")}
       />
-
-      {hasNewArticles && nav === "home" && (
-        <div className="mx-4 mt-3 flex items-center gap-3 rounded-lg border border-[var(--mobile-border)] bg-white px-3 py-2 shadow-sm">
-          <span className="h-2 w-2 rounded-full bg-[var(--mobile-red)]" />
-          <p className="min-w-0 flex-1 text-xs font-semibold text-[var(--mobile-ink)]">
-            {t("home.newStoriesAvailable", { count: newArticlesCount })}
-          </p>
-          <button
-            type="button"
-            onClick={acceptNewArticles}
-            className="rounded-full bg-[var(--mobile-ink)] px-3 py-1.5 text-[11px] font-bold text-white"
-          >
-            {t("common.update")}
-          </button>
-        </div>
-      )}
 
       {nav === "home" && (
         <main className="kural-mobile-main">
-          {featured && (
-            <HeroAudioSection
-              item={featured}
-              loading={newsLoading}
-              onRefresh={() => { void refreshNews(); }}
-              onPlay={() => playItem(featured, latest, 0)}
-            />
+          <MobileGreeting
+            dateLabel={date(new Date(), { weekday: "short", month: "short", day: "numeric" })}
+            greeting={greetingFor(language, currentUser?.username)}
+            loading={newsLoading}
+            onRefresh={() => { void refreshNews(language); }}
+          />
+          <MobileCategoryChips selected={selectedCategory} articles={newsData} onSelect={setSelectedCategory} />
+
+          {hasNewArticles && (
+            <MobileUpdateBanner count={newArticlesCount} onAccept={acceptNewArticles} />
           )}
-          <QuickCategories selected={selectedCategory} onSelect={setSelectedCategory} />
-          <HorizontalAudioSection title={t("mobile.trendingAudioNews")} items={trending} onPlay={playItem} />
-          <LatestBriefings items={latest} onPlay={playItem} />
-          <DistrictNewsRail cards={districtCards} onPlay={(item) => playItem(item, latest, 0)} />
-          <HorizontalAudioSection title={t("mobile.recommended")} items={recommended} onPlay={playItem} compact />
+
+          {featured ? (
+            <MobileLeadStory
+              item={featured}
+              queue={latest}
+              index={0}
+              onPlay={playItem}
+              onShare={(item) => { void shareItem(item); }}
+            />
+          ) : (
+            <EmptyMobileState title={t("audio.noStories")} />
+          )}
+
+          <MobileOrbitSection
+            title={language === "ta" ? "உங்களுக்கானவை" : "In Your Orbit"}
+            items={orbitItems}
+            savedArticles={savedArticles}
+            onPlay={playItem}
+            onPlayAll={playAll}
+            onSave={toggleSave}
+            onShare={(item) => { void shareItem(item); }}
+          />
+
+          {visibleSections.map((group) => (
+            <MobileCategoryBlock
+              key={group.category}
+              title={translateCategory(group.category)}
+              items={group.items}
+              savedArticles={savedArticles}
+              onPlay={playItem}
+              onSave={toggleSave}
+              onShare={(item) => { void shareItem(item); }}
+            />
+          ))}
         </main>
       )}
 
       {nav === "audio-news" && (
         <main className="kural-mobile-main">
           <MobilePageTitle eyebrow={t("mobile.kuralAudio")} title={t("mobile.audioNews")} count={latest.length} />
-          <QuickCategories selected={selectedCategory} onSelect={setSelectedCategory} />
-          <LatestBriefings items={latest} onPlay={playItem} heading={t("mobile.latestAudioBriefings")} />
-          <HorizontalAudioSection title={t("mobile.recommended")} items={recommended} onPlay={playItem} compact />
+          <MobileCategoryChips selected={selectedCategory} articles={newsData} onSelect={setSelectedCategory} />
+          <MobileOrbitSection
+            title={t("mobile.latestAudioBriefings")}
+            items={latest.slice(0, 10)}
+            savedArticles={savedArticles}
+            onPlay={playItem}
+            onPlayAll={playAll}
+            onSave={toggleSave}
+            onShare={(item) => { void shareItem(item); }}
+          />
+        </main>
+      )}
+
+      {nav === "saved" && (
+        <main className="kural-mobile-main">
+          <MobilePageTitle eyebrow={t("common.saved")} title={t("common.savedArticles")} count={savedItems.length} />
+          {savedItems.length > 0 ? (
+            <MobileArticleList
+              items={savedItems}
+              savedArticles={savedArticles}
+              onPlay={playItem}
+              onSave={toggleSave}
+              onShare={(item) => { void shareItem(item); }}
+            />
+          ) : (
+            <EmptyMobileState title={t("home.noSavedArticles")} />
+          )}
         </main>
       )}
 
       {nav === "categories" && (
         <main className="kural-mobile-main">
-          <MobilePageTitle eyebrow={t("common.browse")} title={t("common.categories")} count={QUICK_CATEGORIES.length - 1} />
-          <div className="grid grid-cols-2 gap-3">
-            {QUICK_CATEGORIES.filter((cat) => cat.id !== "all").map((cat) => (
+          <MobilePageTitle eyebrow={t("common.browse")} title={t("common.categories")} count={MOBILE_CATEGORY_FILTERS.length - 1} />
+          <div className="grid grid-cols-2 gap-2.5">
+            {MOBILE_CATEGORY_FILTERS.filter((cat) => cat.id !== "all").map((cat) => (
               <button
                 key={cat.id}
                 type="button"
@@ -292,13 +447,11 @@ export default function MobileHome() {
                   setSelectedCategory(cat.id);
                   setActiveNav("home");
                 }}
-                className="min-h-[104px] rounded-lg border border-[var(--mobile-border)] bg-white p-4 text-left shadow-sm transition-transform active:scale-[0.98]"
+                className="kural-mobile-topic-tile"
+                style={filterTileStyle(cat, newsData)}
               >
-                <span className="mb-4 grid h-9 w-9 place-items-center rounded-full bg-[var(--mobile-soft)] text-sm font-black text-[var(--mobile-red)]">
-                  {t(cat.labelKey).slice(0, 1)}
-                </span>
-                <span className="block text-sm font-black text-[var(--mobile-ink)]">{t(cat.labelKey)}</span>
-                <span className="mt-1 block text-[11px] font-semibold text-[var(--mobile-muted)]">{t("mobile.audioBriefings")}</span>
+                <span>{filterLabel(cat, language)}</span>
+                <small>{t("common.news")}</small>
               </button>
             ))}
           </div>
@@ -307,20 +460,69 @@ export default function MobileHome() {
 
       {nav === "profile" && (
         <main className="kural-mobile-main">
-          <MobilePageTitle eyebrow={t("mobile.listener")} title={t("common.profile")} count={savedArticles.length} />
-          <section className="rounded-lg border border-[var(--mobile-border)] bg-white p-4 shadow-sm">
+          <MobilePageTitle eyebrow={language === "ta" ? "கேட்பவர்" : "Listener"} title={t("common.profile")} count={savedArticles.length} />
+          <section className="kural-mobile-profile-card">
             <div className="flex items-center gap-3">
-              <div className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[var(--mobile-ink)] text-xl font-black text-white">
-                {(currentUser?.username || "K").slice(0, 1).toUpperCase()}
-              </div>
+              <button
+                type="button"
+                onClick={() => setProfilePanel((panel) => panel === "picture" ? null : "picture")}
+                className="kural-mobile-profile-avatar"
+                aria-label={t("profile.picture")}
+              >
+                {currentUser?.profileImage ? (
+                  <img src={currentUser.profileImage} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  (currentUser?.username || "K").slice(0, 1).toUpperCase()
+                )}
+                <span className="kural-mobile-avatar-camera">
+                  <Camera size={11} />
+                </span>
+              </button>
               <div className="min-w-0">
                 <h2 className="truncate text-lg font-black text-[var(--mobile-ink)]">{currentUser?.username || "Kural listener"}</h2>
-                <p className="truncate text-xs font-medium text-[var(--mobile-muted)]">{currentUser?.email || t("mobile.profileFallback")}</p>
+                <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">{currentUser?.email || t("mobile.profileFallback")}</p>
               </div>
             </div>
-            <div className="mt-5 grid grid-cols-1 gap-2 text-center">
-              <ProfileStat label={t("common.saved")} value={savedArticles.length} icon={<Bookmark size={14} />} />
+            <div className="mt-4 grid grid-cols-1 gap-2">
+              <button
+                type="button"
+                onClick={() => setProfilePanel((panel) => panel === "picture" ? null : "picture")}
+                className="kural-mobile-account-action"
+              >
+                <Camera size={14} />
+                <span>{t("profile.picture")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfilePanel((panel) => panel === "password" ? null : "password")}
+                className="kural-mobile-account-action"
+              >
+                <Lock size={14} />
+                <span>{t("profile.changePassword")}</span>
+              </button>
             </div>
+            {currentUser && profilePanel === "picture" && (
+              <MobileProfilePicturePanel
+                currentAvatar={currentUser.profileImage}
+                onClose={() => setProfilePanel(null)}
+                updateProfileImage={updateProfileImage}
+                removeProfileImage={removeProfileImage}
+              />
+            )}
+            {profilePanel === "password" && (
+              <MobileChangePasswordPanel
+                onClose={() => setProfilePanel(null)}
+                changePassword={changePassword}
+              />
+            )}
+            <button
+              type="button"
+              onClick={() => setLanguage(language === "ta" ? "en" : "ta")}
+              className="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-[var(--mobile-border)] bg-white text-xs font-black text-[var(--mobile-ink)]"
+            >
+              <Languages size={14} />
+              {language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil")}
+            </button>
           </section>
         </main>
       )}
@@ -334,68 +536,76 @@ export default function MobileHome() {
 function MobileTopHeader({
   query,
   searchOpen,
+  username,
   hasNewArticles,
   newArticlesCount,
   onQueryChange,
   onToggleSearch,
-  onNotification,
+  onHome,
+  onProfile,
 }: {
   query: string;
   searchOpen: boolean;
+  username?: string;
   hasNewArticles: boolean;
   newArticlesCount: number;
   onQueryChange: (value: string) => void;
   onToggleSearch: () => void;
-  onNotification?: () => void;
+  onHome: () => void;
+  onProfile: () => void;
 }) {
-  const { t } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
+  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
   return (
     <header className="kural-mobile-header">
-      <div className="flex h-16 items-center justify-between gap-3 px-4">
-        <div className="flex items-center gap-2">
-          <div className="grid h-9 w-9 place-items-center rounded-lg bg-[var(--mobile-ink)] font-serif text-lg font-black text-white">
-            K
-          </div>
-          <div>
-            <p className="text-[10px] font-black uppercase tracking-[0.2em] text-[var(--mobile-red)]">Kural</p>
-            <h1 className="text-lg font-black leading-none tracking-tight text-[var(--mobile-ink)]">{t("mobile.audioNews")}</h1>
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <LanguageSwitcher compact />
+      <div className="flex h-12 items-center justify-between gap-3 px-3">
+        <button type="button" className="flex items-center gap-1.5" onClick={onHome}>
+          <Radio size={13} className="text-[var(--mobile-red)]" />
+          <span className="text-[11px] font-black tracking-[0.08em] text-[var(--mobile-ink)]">KURAL</span>
+          {hasNewArticles && (
+            <span className="grid min-h-4 min-w-4 place-items-center rounded-full bg-[var(--mobile-red)] px-1 text-[8px] font-black text-white">
+              {Math.min(newArticlesCount, 9)}
+            </span>
+          )}
+        </button>
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
-            onClick={onToggleSearch}
-            className="grid h-10 w-10 place-items-center rounded-full border border-[var(--mobile-border)] bg-white text-[var(--mobile-ink)] shadow-sm"
-            aria-label={searchOpen ? t("common.close") : t("common.search")}
+            onClick={() => setLanguage(language === "ta" ? "en" : "ta")}
+            className="kural-mobile-icon-button"
+            aria-label={languageLabel}
+            title={languageLabel}
           >
-            {searchOpen ? <X size={18} /> : <Search size={18} />}
+            <Languages size={13} />
           </button>
           <button
             type="button"
-            onClick={onNotification}
-            className="relative grid h-10 w-10 place-items-center rounded-full border border-[var(--mobile-border)] bg-white text-[var(--mobile-ink)] shadow-sm"
-            aria-label={t("common.notifications")}
+            onClick={onToggleSearch}
+            className="kural-mobile-icon-button"
+            aria-label={searchOpen ? t("common.close") : t("common.search")}
           >
-            <Bell size={18} />
-            {hasNewArticles && (
-              <span className="absolute -right-0.5 -top-0.5 grid min-h-4 min-w-4 place-items-center rounded-full bg-[var(--mobile-red)] px-1 text-[9px] font-black text-white">
-                {Math.min(newArticlesCount, 9)}
-              </span>
-            )}
+            {searchOpen ? <X size={13} /> : <Search size={13} />}
+          </button>
+          <button
+            type="button"
+            onClick={onProfile}
+            className="grid h-7 w-7 place-items-center rounded-full bg-[#4774bd] text-[10px] font-black text-white shadow-sm"
+            aria-label={t("common.profile")}
+          >
+            {(username || "M").slice(0, 1).toUpperCase()}
           </button>
         </div>
       </div>
       {searchOpen && (
-        <div className="px-4 pb-3">
+        <div className="px-3 pb-2">
           <label className="relative block">
-            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--mobile-muted)]" size={16} />
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--mobile-muted)]" size={13} />
             <input
               autoFocus
               value={query}
               onChange={(event) => onQueryChange(event.currentTarget.value)}
-              placeholder={t("mobile.searchAudioNews")}
-              className="h-11 w-full rounded-full border border-[var(--mobile-border)] bg-white pl-10 pr-4 text-sm font-semibold text-[var(--mobile-ink)] outline-none placeholder:text-[var(--mobile-muted)]"
+              placeholder={t("common.search")}
+              className="h-9 w-full rounded-full border border-[var(--mobile-border)] bg-white pl-9 pr-3 text-xs font-semibold text-[var(--mobile-ink)] outline-none placeholder:text-[var(--mobile-muted)]"
             />
           </label>
         </div>
@@ -404,103 +614,55 @@ function MobileTopHeader({
   );
 }
 
-function HeroAudioSection({
-  item,
+function MobileGreeting({
+  dateLabel,
+  greeting,
   loading,
   onRefresh,
-  onPlay,
 }: {
-  item: NewsItem;
+  dateLabel: string;
+  greeting: string;
   loading: boolean;
   onRefresh: () => void;
-  onPlay: () => void;
 }) {
-  const { language, t, relativeTime } = useLanguage();
+  const { t } = useLanguage();
   return (
-    <section className="space-y-3">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--mobile-red)]">{t("mobile.featuredBriefing")}</p>
-          <h2 className="text-xl font-black tracking-tight text-[var(--mobile-ink)]">{t("mobile.listenNow")}</h2>
-        </div>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="grid h-10 w-10 place-items-center rounded-full border border-[var(--mobile-border)] bg-white text-[var(--mobile-ink)] shadow-sm"
-          aria-label={t("home.refreshFeed")}
-        >
-          <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-        </button>
+    <section className="flex items-end justify-between gap-3 pt-1">
+      <div className="min-w-0">
+        <p className="text-[8px] font-black uppercase tracking-[0.18em] text-[var(--mobile-muted)]">{dateLabel}</p>
+        <h1 className="mt-0.5 truncate text-[16px] font-black leading-tight text-[var(--mobile-ink)]">{greeting}</h1>
       </div>
-      <article className="overflow-hidden rounded-lg border border-[var(--mobile-border)] bg-white shadow-[var(--mobile-shadow)]">
-        <div className="relative aspect-[16/10] overflow-hidden bg-[var(--mobile-ink)]">
-          <MobileArtwork item={item} className="h-full w-full object-cover" loading="eager" />
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/24 to-transparent p-4">
-            <div className="mb-2 flex items-center gap-2">
-              <span className="rounded-full bg-white px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.08em] text-[var(--mobile-red)]">
-                {categoryLabel(item, language)}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/45 px-2.5 py-1 text-[10px] font-bold text-white">
-                <Clock size={10} />
-                {formatDuration(audioSeconds(item))}
-              </span>
-            </div>
-            <h3 className="line-clamp-2 text-balance text-xl font-black leading-tight text-white">{getArticleHeadlineText(item, language)}</h3>
-          </div>
-        </div>
-        <div className="flex items-center gap-3 p-3">
-          <button
-            type="button"
-            onClick={onPlay}
-            className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-[var(--mobile-red)] text-white shadow-lg shadow-red-900/20 transition-transform active:scale-95"
-            aria-label={t("common.play")}
-          >
-            <Play size={20} fill="currentColor" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-bold text-[var(--mobile-muted)]">{item.source || "Kural"} · {relativeTime(item.publishedAt)}</p>
-            <div className="mt-2 flex h-5 items-end gap-1">
-              {[10, 16, 8, 20, 13, 18, 9, 15].map((height, index) => (
-                <span
-                  key={`${height}-${index}`}
-                  className="kural-mobile-wave-bar"
-                  style={{ height, animationDelay: `${index * 90}ms` }}
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-      </article>
+      <button type="button" onClick={onRefresh} className="kural-mobile-icon-button" aria-label={t("home.refreshFeed")}>
+        <RefreshCw size={13} className={loading ? "animate-spin" : ""} />
+      </button>
     </section>
   );
 }
 
-function QuickCategories({
+function MobileCategoryChips({
   selected,
+  articles,
   onSelect,
 }: {
-  selected: (typeof QUICK_CATEGORIES)[number]["id"];
-  onSelect: (id: (typeof QUICK_CATEGORIES)[number]["id"]) => void;
+  selected: MobileCategoryId;
+  articles: NewsItem[];
+  onSelect: (id: MobileCategoryId) => void;
 }) {
-  const { t } = useLanguage();
+  const { language } = useLanguage();
   return (
-    <section className="-mx-4 overflow-x-auto px-4 scrollbar-none">
-      <div className="flex w-max gap-2 py-1">
-        {QUICK_CATEGORIES.map((category) => {
-          const isActive = selected === category.id;
+    <section className="-mx-3 overflow-x-auto px-3 scrollbar-none">
+      <div className="flex w-max gap-1.5 py-1">
+        {MOBILE_CATEGORY_FILTERS.map((filter) => {
+          const isActive = selected === filter.id;
           return (
             <button
-              key={category.id}
+              key={filter.id}
               type="button"
-              onClick={() => onSelect(category.id)}
-              className="h-9 rounded-full border px-4 text-xs font-black transition-colors"
-              style={{
-                borderColor: isActive ? "var(--mobile-red)" : "var(--mobile-border)",
-                background: isActive ? "var(--mobile-red)" : "#fff",
-                color: isActive ? "#fff" : "var(--mobile-ink)",
-              }}
+              onClick={() => onSelect(filter.id)}
+              className={`kural-mobile-topic-chip ${isActive ? "is-active" : ""}`}
+              style={filterChipStyle(filter, articles, isActive)}
             >
-              {t(category.labelKey)}
+              {filterLabel(filter, language)}
             </button>
           );
         })}
@@ -509,137 +671,553 @@ function QuickCategories({
   );
 }
 
-function HorizontalAudioSection({
+function MobileUpdateBanner({ count, onAccept }: { count: number; onAccept: () => void }) {
+  const { t } = useLanguage();
+  return (
+    <section className="flex items-center gap-2 rounded-lg border border-[var(--mobile-border)] bg-white px-3 py-2 shadow-sm">
+      <span className="h-1.5 w-1.5 rounded-full bg-[var(--mobile-red)]" />
+      <p className="min-w-0 flex-1 text-[11px] font-bold text-[var(--mobile-ink)]">
+        {t("home.newStoriesAvailable", { count })}
+      </p>
+      <button type="button" onClick={onAccept} className="rounded-full bg-[var(--mobile-ink)] px-2.5 py-1 text-[10px] font-black text-white">
+        {t("common.update")}
+      </button>
+    </section>
+  );
+}
+
+function MobileLeadStory({
+  item,
+  queue,
+  index,
+  onPlay,
+  onShare,
+}: {
+  item: NewsItem;
+  queue: NewsItem[];
+  index: number;
+  onPlay: (item: NewsItem, queue: NewsItem[], index: number) => void;
+  onShare: (item: NewsItem) => void;
+}) {
+  const { language, t, relativeTime } = useLanguage();
+  const queueLabel = language === "ta" ? "வரிசை" : "Queue";
+  return (
+    <article className="kural-mobile-lead-card">
+      <MobileGradientArt item={item} className="h-[132px]" badgeSize="large">
+        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded bg-black/60 px-2 py-1 text-[8px] font-black text-white">
+          <Play size={9} fill="currentColor" />
+          {audioDuration()}
+        </span>
+      </MobileGradientArt>
+      <div className="p-3">
+        <h2 className="line-clamp-2 text-[15px] font-black leading-tight text-[var(--mobile-ink)]">
+          {getArticleHeadlineText(item, language)}
+        </h2>
+        <p className="mt-1.5 line-clamp-2 text-[11px] font-medium leading-4 text-[var(--mobile-muted)]">
+          {getArticleDisplayText(item, language)}
+        </p>
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[8px] font-black text-[var(--mobile-muted)]">
+          <span>{item.source || t("common.news")}</span>
+          <span>{relativeTime(item.publishedAt, true)}</span>
+          <span>{audioDuration()} {t("common.audio")}</span>
+        </div>
+        <NewsReactions articleId={item.id} compact className="mt-2.5" />
+        <div className="mt-3 flex items-center gap-2">
+          <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-listen-button">
+            <Play size={11} fill="currentColor" />
+            {t("common.listenNow")}
+          </button>
+          <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-secondary-button">
+            <Plus size={12} />
+            {queueLabel}
+          </button>
+          <button type="button" onClick={() => onShare(item)} className="kural-mobile-icon-button ml-auto" aria-label={t("common.share")}>
+            <Share2 size={12} />
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function MobileOrbitSection({
   title,
   items,
+  savedArticles,
   onPlay,
-  compact = false,
+  onPlayAll,
+  onSave,
+  onShare,
 }: {
   title: string;
   items: NewsItem[];
+  savedArticles: string[];
   onPlay: (item: NewsItem, queue: NewsItem[], index: number) => void;
-  compact?: boolean;
+  onPlayAll: (items: NewsItem[]) => void;
+  onSave: (item: NewsItem) => void;
+  onShare: (item: NewsItem) => void;
 }) {
-  const { language } = useLanguage();
+  const { language, t } = useLanguage();
+  const allLabel = language === "ta" ? "அனைத்தும்" : "all";
   if (items.length === 0) return null;
   return (
-    <section className="space-y-3">
-      <SectionTitle title={title} />
-      <div className="-mx-4 overflow-x-auto px-4 scrollbar-none">
-        <div className="flex w-max gap-3 pb-1">
-          {items.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onPlay(item, items, index)}
-              className="w-[238px] shrink-0 overflow-hidden rounded-lg border border-[var(--mobile-border)] bg-white text-left shadow-sm transition-transform active:scale-[0.98]"
-            >
-              <div className="relative aspect-video overflow-hidden bg-[var(--mobile-ink)]">
-                <MobileArtwork item={item} className="h-full w-full object-cover" />
-                <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[10px] font-bold text-white">
-                  <Clock size={10} />
-                  {formatDuration(audioSeconds(item))}
-                </span>
-                <span className="absolute bottom-2 right-2 grid h-8 w-8 place-items-center rounded-full bg-white text-[var(--mobile-red)]">
-                  <Play size={13} fill="currentColor" />
-                </span>
-              </div>
-              <div className={compact ? "p-3" : "p-3.5"}>
-                <p className="mb-1 text-[10px] font-black uppercase tracking-[0.12em] text-[var(--mobile-teal)]">{categoryLabel(item, language)}</p>
-                <h3 className="line-clamp-2 text-sm font-black leading-snug text-[var(--mobile-ink)]">{getArticleHeadlineText(item, language)}</h3>
-              </div>
-            </button>
-          ))}
-        </div>
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-[15px] font-black tracking-tight text-[var(--mobile-ink)]">{title}</h2>
+        <button type="button" onClick={() => onPlayAll(items)} className="inline-flex items-center gap-1 text-[9px] font-black text-[var(--mobile-red)]">
+          <Play size={9} fill="currentColor" />
+          {t("common.play")} {allLabel} · {totalDurationLabel(items)}
+        </button>
       </div>
+      <MobileArticleList
+        items={items}
+        savedArticles={savedArticles}
+        onPlay={onPlay}
+        onSave={onSave}
+        onShare={onShare}
+      />
     </section>
   );
 }
 
-function LatestBriefings({
+function MobileCategoryBlock({
+  title,
   items,
+  savedArticles,
   onPlay,
-  heading,
+  onSave,
+  onShare,
 }: {
+  title: string;
   items: NewsItem[];
+  savedArticles: string[];
   onPlay: (item: NewsItem, queue: NewsItem[], index: number) => void;
-  heading?: string;
-}) {
-  const { language, t, relativeTime } = useLanguage();
-  const displayHeading = heading || t("mobile.latestAudioBriefings");
-  return (
-    <section className="space-y-3">
-      <SectionTitle title={displayHeading} />
-      <div className="space-y-2">
-        {items.slice(0, 12).map((item, index) => (
-          <article
-            key={item.id}
-            className="flex min-h-[92px] items-center gap-3 rounded-lg border border-[var(--mobile-border)] bg-white p-2.5 shadow-sm"
-          >
-            <div className="h-[72px] w-[82px] shrink-0 overflow-hidden rounded-lg bg-[var(--mobile-ink)]">
-              <MobileArtwork item={item} className="h-full w-full object-cover" />
-            </div>
-            <div className="min-w-0 flex-1 self-stretch py-0.5">
-              <h3 className="line-clamp-2 text-sm font-black leading-snug text-[var(--mobile-ink)]">{getArticleHeadlineText(item, language)}</h3>
-              <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-bold text-[var(--mobile-muted)]">
-                <span className="text-[var(--mobile-teal)]">{categoryLabel(item, language)}</span>
-                <span>{formatDuration(audioSeconds(item))}</span>
-                <span>{relativeTime(item.publishedAt)}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onPlay(item, items, index)}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[var(--mobile-ink)] text-white transition-transform active:scale-95"
-              aria-label={`${t("common.play")} ${getArticleHeadlineText(item, language)}`}
-            >
-              <Play size={15} fill="currentColor" />
-            </button>
-          </article>
-        ))}
-        {items.length === 0 && (
-          <div className="rounded-lg border border-[var(--mobile-border)] bg-white p-8 text-center">
-            <Headphones size={34} className="mx-auto text-[var(--mobile-muted)]" />
-            <p className="mt-3 text-sm font-bold text-[var(--mobile-muted)]">{t("mobile.noAudioBriefings")}</p>
-          </div>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function DistrictNewsRail({
-  cards,
-  onPlay,
-}: {
-  cards: { district: string; count: number; item: NewsItem }[];
-  onPlay: (item: NewsItem) => void;
+  onSave: (item: NewsItem) => void;
+  onShare: (item: NewsItem) => void;
 }) {
   const { t } = useLanguage();
-  if (cards.length === 0) return null;
+  if (items.length === 0) return null;
   return (
-    <section className="space-y-3">
-      <SectionTitle title={t("common.districtNews")} />
-      <div className="-mx-4 overflow-x-auto px-4 scrollbar-none">
-        <div className="flex w-max gap-3 pb-1">
-          {cards.map((card) => (
-            <button
-              key={card.district}
-              type="button"
-              onClick={() => onPlay(card.item)}
-              className="relative h-[118px] w-[170px] shrink-0 overflow-hidden rounded-lg border border-[var(--mobile-border)] bg-[var(--mobile-ink)] text-left shadow-sm"
-            >
-              <MobileArtwork item={card.item} className="absolute inset-0 h-full w-full object-cover opacity-60" />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
-              <div className="absolute inset-x-0 bottom-0 p-3">
-                <p className="text-base font-black text-white">{card.district}</p>
-                <p className="mt-0.5 text-[10px] font-bold text-white/75">{Math.max(card.count, 1)} {t("mobile.briefings")}</p>
-              </div>
+    <section className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="truncate text-[14px] font-black text-[var(--mobile-ink)]">{title}</h2>
+          <p className="text-[8px] font-semibold text-[var(--mobile-muted)]">{items.length} {t("common.news").toLowerCase()}</p>
+        </div>
+        <span className="h-2 w-16 rounded-full bg-[var(--mobile-soft)]" />
+      </div>
+      <MobileArticleList
+        items={items}
+        savedArticles={savedArticles}
+        onPlay={onPlay}
+        onSave={onSave}
+        onShare={onShare}
+        compact
+      />
+    </section>
+  );
+}
+
+function MobileArticleList({
+  items,
+  savedArticles,
+  onPlay,
+  onSave,
+  onShare,
+  compact = false,
+}: {
+  items: NewsItem[];
+  savedArticles: string[];
+  onPlay: (item: NewsItem, queue: NewsItem[], index: number) => void;
+  onSave: (item: NewsItem) => void;
+  onShare: (item: NewsItem) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      {items.map((item, index) => (
+        <MobileOrbitCard
+          key={item.id}
+          item={item}
+          queue={items}
+          index={index}
+          compact={compact}
+          isSaved={savedArticles.includes(item.id)}
+          onPlay={onPlay}
+          onSave={onSave}
+          onShare={onShare}
+        />
+      ))}
+    </div>
+  );
+}
+
+function MobileOrbitCard({
+  item,
+  queue,
+  index,
+  compact,
+  isSaved,
+  onPlay,
+  onSave,
+  onShare,
+}: {
+  item: NewsItem;
+  queue: NewsItem[];
+  index: number;
+  compact?: boolean;
+  isSaved: boolean;
+  onPlay: (item: NewsItem, queue: NewsItem[], index: number) => void;
+  onSave: (item: NewsItem) => void;
+  onShare: (item: NewsItem) => void;
+}) {
+  const { language, t, relativeTime } = useLanguage();
+  return (
+    <article className={`kural-mobile-orbit-card ${compact ? "is-compact" : ""}`}>
+      <button
+        type="button"
+        onClick={() => onPlay(item, queue, index)}
+        className="block h-full w-[42%] shrink-0 text-left"
+        aria-label={`${t("common.play")} ${getArticleHeadlineText(item, language)}`}
+      >
+        <MobileGradientArt item={item} className="h-full min-h-[106px]" />
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col p-2.5">
+        <p className="truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]">
+          {categoryLabel(item, language)}
+        </p>
+        <h3 className="mt-1 line-clamp-2 text-[12px] font-black leading-snug text-[var(--mobile-ink)]">
+          {getArticleHeadlineText(item, language)}
+        </h3>
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[7px] font-bold text-[var(--mobile-muted)]">
+          <span>{audioDuration()}</span>
+          <span>{relativeTime(item.publishedAt, true)}</span>
+        </div>
+        <NewsReactions articleId={item.id} compact className="mt-2" />
+        <div className="mt-auto flex items-center justify-between gap-1 pt-2">
+          <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-card-play">
+            <Play size={8} fill="currentColor" />
+            {t("common.play")}
+          </button>
+          <div className="flex items-center gap-1">
+            {item.sourceUrl ? (
+              <a
+                href={item.sourceUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="kural-mobile-card-icon"
+                aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
+              >
+                <ExternalLink size={10} />
+              </a>
+            ) : null}
+            <button type="button" onClick={() => onShare(item)} className="kural-mobile-card-icon" aria-label={t("common.share")}>
+              <Share2 size={10} />
             </button>
-          ))}
+            <button type="button" onClick={() => onSave(item)} className="kural-mobile-card-icon" aria-label={isSaved ? t("common.saved") : t("common.save")}>
+              {isSaved ? <BookmarkCheck size={10} fill="currentColor" /> : <Plus size={10} />}
+            </button>
+          </div>
         </div>
       </div>
-    </section>
+    </article>
+  );
+}
+
+function MobileGradientArt({
+  item,
+  className,
+  children,
+  badgeSize = "small",
+}: {
+  item: Pick<NewsItem, "category">;
+  className: string;
+  children?: React.ReactNode;
+  badgeSize?: "small" | "large";
+}) {
+  const { language } = useLanguage();
+  const gradient = getCategoryGradient(item.category);
+  return (
+    <div className={`kural-mobile-gradient-art ${className}`} style={{ background: gradient.background }}>
+      <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
+      <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/15" aria-hidden="true" />
+      <span
+        className={badgeSize === "large" ? "kural-mobile-art-badge is-large" : "kural-mobile-art-badge"}
+        style={{ background: gradient.badge }}
+      >
+        {categoryLabel(item, language)}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function MobileProfilePicturePanel({
+  currentAvatar,
+  onClose,
+  updateProfileImage,
+  removeProfileImage,
+}: {
+  currentAvatar: string;
+  onClose: () => void;
+  updateProfileImage: (url: string) => void;
+  removeProfileImage: () => void;
+}) {
+  const { t } = useLanguage();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const handleFile = (file: File) => {
+    setError("");
+    if (!PROFILE_IMAGE_ACCEPT.includes(file.type)) {
+      setError(t("profile.acceptedFormats"));
+      return;
+    }
+    if (file.size > PROFILE_IMAGE_MAX_SIZE) {
+      setError(t("profile.fileTooLarge"));
+      return;
+    }
+    setSelectedFile(file);
+    const reader = new FileReader();
+    reader.onload = (event) => setPreview(String(event.target?.result || ""));
+    reader.readAsDataURL(file);
+  };
+
+  const handleUpload = async () => {
+    if (!selectedFile) return;
+    setLoading(true);
+    setError("");
+    const form = new FormData();
+    form.append("file", selectedFile);
+    try {
+      const response = await fetch("/api/upload/profile", { method: "POST", body: form });
+      const data = await response.json() as { url?: string };
+      if (!response.ok || !data.url) {
+        setError(t("profile.uploadFailed"));
+        setLoading(false);
+        return;
+      }
+      updateProfileImage(data.url);
+      onClose();
+    } catch {
+      setError(t("profile.uploadFailed"));
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="kural-mobile-account-panel">
+      <div className="mb-3 flex items-center gap-2">
+        <Camera size={13} className="text-[var(--mobile-red)]" />
+        <span className="text-xs font-black text-[var(--mobile-ink)]">{t("profile.picture")}</span>
+        <button type="button" onClick={onClose} className="kural-mobile-card-icon ml-auto" aria-label={t("common.close")}>
+          <X size={11} />
+        </button>
+      </div>
+      <div className="flex flex-col items-center gap-3">
+        <div className="kural-mobile-picture-preview">
+          {preview || currentAvatar ? (
+            <img src={preview || currentAvatar} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <Camera size={22} className="text-[var(--mobile-muted)]" />
+          )}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept={PROFILE_IMAGE_ACCEPT}
+          className="hidden"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) handleFile(file);
+          }}
+        />
+        {!preview ? (
+          <button type="button" onClick={() => inputRef.current?.click()} className="kural-mobile-account-primary">
+            <Upload size={13} />
+            {t("profile.chooseImage")}
+          </button>
+        ) : (
+          <div className="grid w-full grid-cols-2 gap-2">
+            <button type="button" onClick={handleUpload} disabled={loading} className="kural-mobile-account-primary disabled:opacity-50">
+              {loading ? t("profile.uploading") : t("common.save")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPreview(null);
+                setSelectedFile(null);
+                if (inputRef.current) inputRef.current.value = "";
+              }}
+              className="kural-mobile-account-secondary"
+            >
+              {t("common.cancel")}
+            </button>
+          </div>
+        )}
+        {currentAvatar && !preview && (
+          <button
+            type="button"
+            onClick={() => {
+              removeProfileImage();
+              onClose();
+            }}
+            className="inline-flex items-center gap-1 text-[10px] font-bold text-[var(--mobile-muted)]"
+          >
+            <Trash2 size={11} />
+            {t("profile.removeImage")}
+          </button>
+        )}
+        {error && <p className="text-center text-[10px] font-bold text-red-600">{error}</p>}
+      </div>
+    </div>
+  );
+}
+
+function MobileChangePasswordPanel({
+  onClose,
+  changePassword,
+}: {
+  onClose: () => void;
+  changePassword: (current: string, newPw: string) => { success: boolean; error?: string };
+}) {
+  const { t } = useLanguage();
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
+  const [showCurrent, setShowCurrent] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setError("");
+    if (!currentPw) {
+      setError(t("profile.enterCurrentPassword"));
+      return;
+    }
+    if (newPw.length < 8) {
+      setError(t("profile.passwordMin"));
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setError(t("profile.passwordMismatch"));
+      return;
+    }
+    setLoading(true);
+    const result = changePassword(currentPw, newPw);
+    setLoading(false);
+    if (!result.success) {
+      setError(t(knownMessageKey(result.error) || "profile.changePasswordFailed"));
+      return;
+    }
+    setSuccess(true);
+    window.setTimeout(onClose, 1300);
+  };
+
+  return (
+    <div className="kural-mobile-account-panel">
+      {success ? (
+        <div className="py-3 text-center">
+          <p className="text-xs font-black text-[var(--mobile-red)]">{t("profile.passwordChanged")}</p>
+          <p className="mt-1 text-[10px] font-semibold text-[var(--mobile-muted)]">{t("profile.passwordUpdated")}</p>
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <Lock size={13} className="text-[var(--mobile-red)]" />
+            <span className="text-xs font-black text-[var(--mobile-ink)]">{t("profile.changePassword")}</span>
+            <button type="button" onClick={onClose} className="kural-mobile-card-icon ml-auto" aria-label={t("common.close")}>
+              <X size={11} />
+            </button>
+          </div>
+          <MobilePasswordField
+            label={t("profile.currentPassword")}
+            value={currentPw}
+            show={showCurrent}
+            autoComplete="current-password"
+            placeholder={t("profile.enterCurrentPassword")}
+            onChange={setCurrentPw}
+            onToggle={() => setShowCurrent((show) => !show)}
+          />
+          <MobilePasswordField
+            label={t("profile.newPassword")}
+            value={newPw}
+            show={showNew}
+            autoComplete="new-password"
+            placeholder={t("profile.minimumEight")}
+            onChange={setNewPw}
+            onToggle={() => setShowNew((show) => !show)}
+          />
+          <MobilePasswordField
+            label={t("profile.confirmPassword")}
+            value={confirmPw}
+            show={showConfirm}
+            autoComplete="new-password"
+            placeholder={t("profile.reenterNewPassword")}
+            onChange={setConfirmPw}
+            onToggle={() => setShowConfirm((show) => !show)}
+          />
+          {error && <p className="text-center text-[10px] font-bold text-red-600">{error}</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" onClick={onClose} className="kural-mobile-account-secondary">
+              {t("common.cancel")}
+            </button>
+            <button type="submit" disabled={loading} className="kural-mobile-account-primary disabled:opacity-50">
+              {loading ? t("profile.saving") : t("profile.savePassword")}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function MobilePasswordField({
+  label,
+  value,
+  show,
+  autoComplete,
+  placeholder,
+  onChange,
+  onToggle,
+}: {
+  label: string;
+  value: string;
+  show: boolean;
+  autoComplete: string;
+  placeholder: string;
+  onChange: (value: string) => void;
+  onToggle: () => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-[10px] font-black text-[var(--mobile-muted)]">{label}</span>
+      <span className="relative block">
+        <input
+          type={show ? "text" : "password"}
+          value={value}
+          onChange={(event) => onChange(event.currentTarget.value)}
+          autoComplete={autoComplete}
+          placeholder={placeholder}
+          className="h-10 w-full rounded-lg border border-[var(--mobile-border)] bg-white px-3 pr-9 text-xs font-bold text-[var(--mobile-ink)] outline-none placeholder:text-[var(--mobile-muted)]"
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[var(--mobile-muted)]"
+          aria-label={show ? "Hide password" : "Show password"}
+        >
+          {show ? <EyeOff size={13} /> : <Eye size={13} />}
+        </button>
+      </span>
+    </label>
   );
 }
 
@@ -656,37 +1234,25 @@ function MobileMiniPlayer() {
 
   return (
     <div className="kural-mobile-mini-player">
-      <div className="flex items-center gap-3 rounded-lg border border-black/10 bg-[var(--mobile-ink)] p-2 text-white shadow-2xl shadow-black/25">
-        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-white/10">
-          {track.thumbnail ? (
-            <img src={track.thumbnail} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
-          ) : (
-            <div className="grid h-full w-full place-items-center">
-              <Headphones size={18} />
-            </div>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="line-clamp-1 text-xs font-black leading-tight">{track.title}</p>
-          <p className="mt-1 text-[10px] font-semibold text-white/58">
-            {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {categoryLabel(track, language)}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={toggle}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-[var(--mobile-ink)]"
-          aria-label={isPlaying ? t("common.paused") : t("common.play")}
-        >
-          {isPlaying ? <Pause size={17} fill="currentColor" /> : <Play size={17} fill="currentColor" />}
+      <div className="flex items-center gap-2 rounded-lg border border-black/10 bg-[var(--mobile-ink)] p-2 text-white shadow-2xl shadow-black/20">
+        <button type="button" onClick={() => setPopupOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white/10">
+            <Headphones size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-1 text-[11px] font-black leading-tight">{track.title}</span>
+            <span className="mt-0.5 block text-[8px] font-bold text-white/60">
+              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {categoryLabel(track, language)}
+            </span>
+          </span>
         </button>
         <button
           type="button"
-          onClick={() => setPopupOpen(true)}
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white/10 text-white"
-          aria-label={t("common.expandPlayer")}
+          onClick={toggle}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-[var(--mobile-ink)]"
+          aria-label={isPlaying ? t("common.pause") : t("common.play")}
         >
-          <ChevronUp size={18} />
+          {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
         </button>
       </div>
     </div>
@@ -702,8 +1268,8 @@ function MobileBottomNav({
 }) {
   const { t } = useLanguage();
   return (
-    <nav className="kural-mobile-bottom-nav" aria-label="Mobile navigation">
-      <div className="grid grid-cols-5 gap-1 rounded-t-[18px] border-t border-[var(--mobile-border)] bg-white px-2 pb-[calc(0.45rem+env(safe-area-inset-bottom))] pt-2 shadow-[0_-16px_38px_rgba(17,24,39,0.10)]">
+    <nav className="kural-mobile-bottom-nav" aria-label={t("common.mobileNavigation")}>
+      <div className="grid grid-cols-5 border-t border-[var(--mobile-border)] bg-[var(--mobile-card)] px-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))] pt-1.5 shadow-[0_-12px_30px_rgba(64,43,30,0.10)]">
         {MOBILE_NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;
@@ -712,14 +1278,14 @@ function MobileBottomNav({
               key={item.id}
               type="button"
               onClick={() => onNav(item.id)}
-              className="flex min-w-0 flex-col items-center justify-center gap-1 rounded-lg px-1 py-1.5"
+              className="flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-md px-1 py-1.5"
               style={{
                 color: isActive ? "var(--mobile-red)" : "var(--mobile-muted)",
                 background: isActive ? "var(--mobile-soft)" : "transparent",
               }}
             >
-              <Icon size={18} strokeWidth={isActive ? 2.8 : 2.2} />
-              <span className="w-full truncate text-center text-[10px] font-black">{t(item.labelKey)}</span>
+              <Icon size={15} strokeWidth={isActive ? 2.8 : 2.1} />
+              <span className="w-full truncate text-center text-[8px] font-black">{t(item.labelKey)}</span>
             </button>
           );
         })}
@@ -732,83 +1298,21 @@ function MobilePageTitle({ eyebrow, title, count }: { eyebrow: string; title: st
   return (
     <div className="flex items-end justify-between gap-3">
       <div className="min-w-0">
-        <p className="text-[11px] font-black uppercase tracking-[0.18em] text-[var(--mobile-red)]">{eyebrow}</p>
-        <h2 className="text-2xl font-black tracking-tight text-[var(--mobile-ink)]">{title}</h2>
+        <p className="text-[8px] font-black uppercase tracking-[0.18em] text-[var(--mobile-red)]">{eyebrow}</p>
+        <h1 className="truncate text-[20px] font-black tracking-tight text-[var(--mobile-ink)]">{title}</h1>
       </div>
-      <span className="rounded-full border border-[var(--mobile-border)] bg-white px-3 py-1.5 text-[11px] font-black text-[var(--mobile-muted)]">
+      <span className="rounded-full border border-[var(--mobile-border)] bg-white px-2.5 py-1 text-[10px] font-black text-[var(--mobile-muted)]">
         {count}
       </span>
     </div>
   );
 }
 
-function SectionTitle({ title }: { title: string }) {
+function EmptyMobileState({ title }: { title: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <h2 className="text-base font-black tracking-tight text-[var(--mobile-ink)]">{title}</h2>
-      <span className="h-px flex-1 bg-[var(--mobile-border)]" />
-    </div>
-  );
-}
-
-function ProfileStat({ label, value, icon }: { label: string; value: number; icon: React.ReactNode }) {
-  return (
-    <div className="rounded-lg bg-[var(--mobile-soft)] px-2 py-3">
-      <div className="mx-auto mb-1 grid h-7 w-7 place-items-center rounded-full bg-white text-[var(--mobile-red)]">{icon}</div>
-      <p className="text-lg font-black text-[var(--mobile-ink)]">{value}</p>
-      <p className="text-[10px] font-bold text-[var(--mobile-muted)]">{label}</p>
-    </div>
-  );
-}
-
-function MobileArtwork({
-  item,
-  className,
-  loading = "lazy",
-}: {
-  item: Pick<NewsItem, "headline" | "imageUrl" | "aiImageUrl" | "category">;
-  className: string;
-  loading?: "lazy" | "eager";
-}) {
-  const { language } = useLanguage();
-  const imageCandidates = useMemo(() => {
-    const seen = new Set<string>();
-    return [item.aiImageUrl, item.imageUrl, getCategoryFallbackImageUrl(item.category, true)]
-      .map((value) => (value || "").trim())
-      .filter((value) => {
-        if (!value || seen.has(value)) return false;
-        seen.add(value);
-        return true;
-      });
-  }, [item.aiImageUrl, item.category, item.imageUrl]);
-  const imageCandidatesKey = imageCandidates.join("|");
-  const [imageIndex, setImageIndex] = useState(0);
-  const src = imageCandidates[imageIndex] || "";
-
-  useEffect(() => {
-    let cancelled = false;
-    queueMicrotask(() => {
-      if (!cancelled) setImageIndex(0);
-    });
-    return () => { cancelled = true; };
-  }, [imageCandidatesKey]);
-
-  if (src) {
-    return (
-      <img
-        src={src}
-        alt=""
-        loading={loading}
-        decoding="async"
-        className={className}
-        onError={() => setImageIndex((current) => current + 1)}
-      />
-    );
-  }
-
-  return (
-    <div className={`${className} kural-mobile-art-fallback`}>
-      <span className="text-2xl font-black">{categoryLabel(item, language).slice(0, 1)}</span>
-    </div>
+    <section className="rounded-lg border border-[var(--mobile-border)] bg-white p-8 text-center shadow-sm">
+      <Headphones size={28} className="mx-auto text-[var(--mobile-muted)]" />
+      <p className="mt-3 text-xs font-black text-[var(--mobile-muted)]">{title}</p>
+    </section>
   );
 }

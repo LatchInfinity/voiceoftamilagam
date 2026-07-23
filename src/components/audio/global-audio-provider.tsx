@@ -277,12 +277,30 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
     const handleProgress = () => {
       const current = audio.currentTime || 0;
       const dur = audio.duration || 0;
-      updateProgress(current, dur);
-
       const state = useAudioStore.getState();
-      if (state.previewMode && current >= state.previewDuration && state.isPlaying) {
+      const previewLimit = state.previewMode ? state.previewDuration : 0;
+      const displayDuration = previewLimit > 0 ? previewLimit : dur;
+      updateProgress(current, displayDuration);
+
+      if (previewLimit > 0 && current >= previewLimit && state.isPlaying) {
+        const previewKey = [
+          "preview",
+          state.currentTrack?.articleId || "",
+          state.currentIndex,
+          previewLimit,
+        ].join("|");
+        if (!state.currentTrack || lastEndedAdvanceRef.current === previewKey) return;
+        lastEndedAdvanceRef.current = previewKey;
         audio.pause();
-        state.pause();
+
+        if (state.currentIndex < state.queue.length - 1) {
+          const nextTrack = state.queue[state.currentIndex + 1];
+          autoPlayTrackRef.current = nextTrack?.articleId || nextTrack?.id || "";
+          state.next();
+        } else {
+          autoPlayTrackRef.current = "";
+          state.finishTrack();
+        }
       }
     };
     const logLoaded = (event: string) => {

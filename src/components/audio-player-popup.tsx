@@ -9,7 +9,6 @@ import {
 } from "lucide-react";
 import SafeImage from "@/components/safe-image";
 import RelatedNewsPanel from "@/components/related-news";
-import CommentsSection from "@/components/comments-section";
 import { useAudioStore } from "@/store/audio-store";
 import { useAppStore } from "@/store/app-store";
 import { useUserStore } from "@/store/user-store";
@@ -251,7 +250,7 @@ export default function AudioPlayerPopup() {
         <>
           <motion.div
             key="mobile-popup-modal"
-            className="fixed inset-0 z-[80] overflow-y-auto bg-[var(--mobile-bg)] text-[var(--mobile-ink)] md:hidden"
+            className="fixed inset-0 z-[220] overflow-y-auto bg-[var(--mobile-bg)] text-[var(--mobile-ink)] md:hidden"
             initial={{ y: "100%" }}
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
@@ -495,7 +494,7 @@ export default function AudioPlayerPopup() {
                 </button>
               </header>
 
-              <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[30%_70%] lg:grid-cols-[25%_50%_25%] gap-0 overflow-hidden">
+              <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[30%_70%] gap-0 overflow-hidden">
                 <aside className="hidden md:flex flex-col border-r border-white/5 overflow-hidden">
                   <div className="px-4 py-4 flex-1 min-h-0 overflow-y-auto">
                     <RelatedNewsPanel currentId={articleId} category={track.category} language={language} />
@@ -712,17 +711,8 @@ export default function AudioPlayerPopup() {
                     <div className="md:hidden space-y-4 pt-2">
                       <RelatedNewsPanel currentId={articleId} category={track.category} language={language} />
                     </div>
-                    <div className="lg:hidden space-y-4 pb-4">
-                      <CommentsSection newsId={articleId} />
-                    </div>
                   </div>
                 </main>
-
-                <aside className="hidden lg:flex flex-col border-l border-white/5 overflow-hidden">
-                  <div className="px-4 py-4 flex-1 min-h-0 overflow-y-auto">
-                    <CommentsSection newsId={articleId} />
-                  </div>
-                </aside>
               </div>
             </motion.div>
           </motion.div>

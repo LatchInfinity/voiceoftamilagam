@@ -279,6 +279,7 @@
     "listenLabel": "Listen",
     "open": "Open Newspaper",
     "reactions": {
+      "like": "Like",
       "love": "Love",
       "trending": "Trending",
       "celebrate": "Celebrate",

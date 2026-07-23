@@ -246,7 +246,7 @@ export const useAppStore = create<AppState>()(
       getReactionCounts: (articleId) => {
         const article = get().articleReactions[articleId] || {};
         const counts: Record<ReactionType, number> = {
-          love: 0, trending: 0, celebrate: 0, helpful: 0,
+          like: 0, love: 0, trending: 0, celebrate: 0, helpful: 0,
         };
         for (const val of Object.values(article)) {
           if (val in counts) counts[val as ReactionType]++;

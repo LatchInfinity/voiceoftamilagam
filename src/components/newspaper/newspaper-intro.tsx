@@ -1,19 +1,19 @@
 "use client";
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Heart, Languages, Newspaper, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Headphones, Heart, Languages, Newspaper, Pause, Play, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
-import { useAudioStore } from "@/store/audio-store";
+import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getCurrentEdition } from "@/lib/editions";
 import { newsData as staticNewsData } from "@/lib/news";
 import { useNewsStore } from "@/store/news-store";
 import DeskEnvironment, { SunMoon, DeskCalendar } from "@/components/newspaper/desk-items";
-import CommentsSection from "@/components/comments-section";
 import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText } from "@/lib/news-text";
 import type { NewsItem, ReactionType } from "@/types";
+import type { QueueItem } from "@/lib/audio-engine";
 
 const CLOSE_DURATION = 520;
 const OPEN_DURATION = 640;
@@ -84,6 +84,7 @@ const NewspaperThumbnail = memo(function NewspaperThumbnail({
 });
 
 const reactionIcons: Record<ReactionType, React.ReactNode> = {
+  like: <ThumbsUp size={11} />,
   love: <Heart size={11} />,
   trending: <TrendingUp size={11} />,
   celebrate: <Star size={11} />,
@@ -91,11 +92,15 @@ const reactionIcons: Record<ReactionType, React.ReactNode> = {
 };
 
 const reactionColors: Record<ReactionType, string> = {
+  like: "#2563eb",
   love: "#e11d48",
   trending: "#0f766e",
   celebrate: "#d97706",
   helpful: "#64748b",
 };
+
+const newspaperReactionTypes = ["love", "trending", "celebrate", "helpful"] as const satisfies readonly ReactionType[];
+const mobileNewspaperReactionTypes = ["like", "love"] as const satisfies readonly ReactionType[];
 
 const pageTurnVariants = {
   enter: (dir: number) => ({
@@ -146,8 +151,29 @@ function getUrlArticleId(): string | null {
   return url.searchParams.get("article") || url.searchParams.get("news");
 }
 
+function toNewspaperQueueItem(item: NewsItem): QueueItem {
+  return {
+    id: item.id,
+    headline: item.headline,
+    englishHeadline: item.englishHeadline,
+    imageUrl: item.imageUrl,
+    aiImageUrl: item.aiImageUrl,
+    tamilSummary: item.tamilSummary,
+    englishSummary: item.englishSummary,
+    content: item.content,
+    source: item.source,
+    sourceUrl: item.sourceUrl,
+    category: item.category,
+    publishedAt: item.publishedAt,
+  };
+}
+
 function isMobileViewport(): boolean {
   return typeof window !== "undefined" && window.innerWidth < 768;
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest("button,a,input,textarea,select,[role='button']"));
 }
 
 function PaperTexture() {
@@ -369,7 +395,7 @@ const PageCard = memo(function PageCard({
             <div className="mt-2 border-t pt-3" style={{ borderColor: "#e8e1d6" }}>
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-1">
-                  {(Object.keys(reactionIcons) as ReactionType[]).map(r => (
+                  {mobileNewspaperReactionTypes.map(r => (
                     <button
                       key={r}
                       type="button"
@@ -429,9 +455,6 @@ const PageCard = memo(function PageCard({
               </div>
             </div>
 
-            <div className="mt-5 min-h-[320px] border-t pt-4" style={{ borderColor: "#e8e1d6" }}>
-              <CommentsSection newsId={article.id} />
-            </div>
           </div>
         </div>
       </article>
@@ -531,7 +554,7 @@ const PageCard = memo(function PageCard({
 
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-0.5">
-              {(Object.keys(reactionIcons) as ReactionType[]).map(r => (
+              {newspaperReactionTypes.map(r => (
                 <button key={r} onClick={() => handleReaction(article.id, r)}
                   className="flex items-center gap-1 px-1 py-0.5 rounded-sm transition-colors cursor-pointer"
                   style={{
@@ -593,7 +616,6 @@ const PageCard = memo(function PageCard({
 
 export function MobileNewspaperView() {
   const liveArticles = useNewsStore(s => s.articles);
-  const playNews = useAppStore(s => s.playNews);
   const setReaction = useAppStore(s => s.setReaction);
   const removeReaction = useAppStore(s => s.removeReaction);
   const getUserReaction = useAppStore(s => s.getUserReaction);
@@ -602,7 +624,12 @@ export function MobileNewspaperView() {
   const audioArticleId = useAudioStore(s => s.articleId);
   const audioIsLoading = useAudioStore(s => s.isLoading);
   const audioIsPlaying = useAudioStore(s => s.isPlaying);
+  const audioIsPopupOpen = useAudioStore(s => s.isPopupOpen);
+  const playAudio = useAudioStore(s => s.play);
   const setAudioLanguage = useAudioStore(s => s.setLanguage);
+  const setPreviewMode = useAudioStore(s => s.setPreviewMode);
+  const setAudioTrack = useAudioStore(s => s.setTrack);
+  const setAudioPopupOpen = useAudioStore(s => s.setPopupOpen);
   const { t } = useLanguage();
   const currentUser = useUserStore(s => s.currentUser);
   const edition = getCurrentEdition();
@@ -665,21 +692,23 @@ export function MobileNewspaperView() {
   }, [blurFocusedArticleControl, writeArticleHistory]);
 
   const handlePlay = useCallback((item: NewsItem, language: "ta" | "en" = "ta") => {
-    const queueIndex = Math.max(0, newsData.findIndex((article) => article.id === item.id));
+    setPreviewMode(true, NEWS_PREVIEW_DURATION_SECONDS);
     setAudioLanguage(language);
-    playNews({
-      id: item.id, headline: item.headline, englishHeadline: item.englishHeadline, imageUrl: item.imageUrl,
-      tamilSummary: item.tamilSummary, englishSummary: item.englishSummary,
-      content: item.content,
-      source: item.source, sourceUrl: item.sourceUrl, category: item.category, publishedAt: item.publishedAt,
-    }, queueIndex, newsData.map(n => ({
-      id: n.id, headline: n.headline, englishHeadline: n.englishHeadline, imageUrl: n.imageUrl,
-      tamilSummary: n.tamilSummary, englishSummary: n.englishSummary,
-      content: n.content,
-      source: n.source, sourceUrl: n.sourceUrl, category: n.category, publishedAt: n.publishedAt,
-    })));
+    setAudioPopupOpen(false);
+
+    if (audioArticleId === item.id) {
+      if (!audioIsPlaying) playAudio();
+      setNewspaperAudioMode(true);
+      return;
+    }
+
+    const queue = newsData.map(toNewspaperQueueItem);
+    const queueIndex = Math.max(0, queue.findIndex((article) => article.id === item.id));
+    const track = toNewspaperQueueItem(item);
+    setAudioTrack(track, { index: queueIndex, queue, language, openPopup: false });
+    setActiveNav("newspaper-view");
     setNewspaperAudioMode(true);
-  }, [newsData, playNews, setAudioLanguage, setNewspaperAudioMode]);
+  }, [audioArticleId, audioIsPlaying, newsData, playAudio, setActiveNav, setAudioLanguage, setAudioPopupOpen, setAudioTrack, setNewspaperAudioMode, setPreviewMode]);
 
   const handleReactionFn = useCallback((articleId: string, reaction: ReactionType) => {
     const active = getUserReaction(articleId, username);
@@ -722,8 +751,9 @@ export function MobileNewspaperView() {
     }
   }, [currentIndex, goToIndex, newsData.length]);
 
-  const handleTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchStart = (event: React.TouchEvent<HTMLElement>) => {
     if (event.touches.length !== 1) return;
+    if (isInteractiveTarget(event.target)) return;
     const touch = event.touches[0];
     touchRef.current = {
       startX: touch.clientX,
@@ -735,8 +765,9 @@ export function MobileNewspaperView() {
     setIsDragging(true);
   };
 
-  const handleTouchMove = (event: React.TouchEvent<HTMLDivElement>) => {
+  const handleTouchMove = (event: React.TouchEvent<HTMLElement>) => {
     if (event.touches.length !== 1) return;
+    if (isInteractiveTarget(event.target)) return;
     const touch = event.touches[0];
     const state = touchRef.current;
     state.dx = touch.clientX - state.startX;
@@ -755,7 +786,13 @@ export function MobileNewspaperView() {
     setDragX(Math.max(-110, Math.min(110, state.dx * resistance)));
   };
 
-  const handleTouchEnd = () => {
+  const handleTouchEnd = (event?: React.TouchEvent<HTMLElement>) => {
+    if (event && isInteractiveTarget(event.target)) {
+      setIsDragging(false);
+      setDragX(0);
+      touchRef.current.intent = "undecided";
+      return;
+    }
     const state = touchRef.current;
     setIsDragging(false);
     setDragX(0);
@@ -805,7 +842,7 @@ export function MobileNewspaperView() {
             className="h-[100dvh] w-screen shrink-0 overflow-hidden"
             data-article-id={article.id}
             data-active={index === currentIndex ? "true" : "false"}
-            inert={index !== currentIndex}
+            aria-hidden={index !== currentIndex}
             style={{ pointerEvents: index === currentIndex ? "auto" : "none" }}
           >
             <PageCard
@@ -827,7 +864,16 @@ export function MobileNewspaperView() {
         ))}
       </div>
 
-      <div className="pointer-events-none fixed bottom-[calc(0.85rem+env(safe-area-inset-bottom))] left-1/2 z-[4] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1.5 shadow-lg backdrop-blur">
+      <MobileNewspaperAudioBar />
+
+      <div
+        className="pointer-events-none fixed left-1/2 z-[4] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1.5 shadow-lg backdrop-blur"
+        style={{
+          bottom: audioArticleId && !audioIsPopupOpen
+            ? "calc(4.85rem + env(safe-area-inset-bottom))"
+            : "calc(0.85rem + env(safe-area-inset-bottom))",
+        }}
+      >
         {newsData.slice(Math.max(0, currentIndex - 2), Math.min(newsData.length, currentIndex + 3)).map((article) => {
           const index = newsData.findIndex((item) => item.id === article.id);
           return (
@@ -844,6 +890,62 @@ export function MobileNewspaperView() {
         })}
       </div>
     </section>
+  );
+}
+
+function MobileNewspaperAudioBar() {
+  const track = useAudioStore(s => s.currentTrack);
+  const isPlaying = useAudioStore(s => s.isPlaying);
+  const isLoading = useAudioStore(s => s.isLoading);
+  const isPopupOpen = useAudioStore(s => s.isPopupOpen);
+  const progress = useAudioStore(s => s.progress);
+  const toggle = useAudioStore(s => s.toggle);
+  const { t, category: translateCategory } = useLanguage();
+
+  if (!track || isPopupOpen) return null;
+
+  const metaLabel = track.category ? translateCategory(track.category) : track.source || t("common.news");
+
+  return (
+    <div
+      className="kural-mobile-mini-player md:hidden"
+      style={{ bottom: "calc(0.85rem + env(safe-area-inset-bottom))", zIndex: 170 }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onTouchStart={(event) => event.stopPropagation()}
+    >
+      <div className="relative flex items-center gap-2 overflow-hidden rounded-lg border border-black/10 bg-[var(--mobile-ink)] p-2 text-white shadow-2xl shadow-black/20">
+        <span className="absolute inset-x-0 top-0 h-0.5 bg-white/10" aria-hidden="true" />
+        <span className="absolute left-0 top-0 h-0.5 bg-[var(--mobile-red)]" style={{ width: `${progress}%` }} aria-hidden="true" />
+        <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white/10">
+            <Headphones size={15} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-1 text-[11px] font-black leading-tight">{track.title}</span>
+            <span className="mt-0.5 block text-[8px] font-bold text-white/60">
+              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {metaLabel}
+            </span>
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={(event) => {
+            event.stopPropagation();
+            toggle();
+          }}
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-[var(--mobile-ink)]"
+          aria-label={isPlaying ? t("common.pause") : t("common.play")}
+        >
+          {isLoading ? (
+            <span className="h-3.5 w-3.5 rounded-full border-2 border-[var(--mobile-ink)]/20 border-t-[var(--mobile-ink)] animate-spin" />
+          ) : isPlaying ? (
+            <Pause size={15} fill="currentColor" />
+          ) : (
+            <Play size={15} fill="currentColor" />
+          )}
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -1202,6 +1304,7 @@ export default function NewspaperView() {
   }, [newspaperView]);
 
   useEffect(() => {
+    if (isMobileViewport()) return;
     if (isClosing || isClosed) {
       if (isNewspaperAudioMode) {
         stopNews();
@@ -1211,6 +1314,7 @@ export default function NewspaperView() {
   }, [isClosing, isClosed, isNewspaperAudioMode, setNewspaperAudioMode, stopNews]);
 
   useEffect(() => {
+    if (isMobileViewport()) return;
     if (isNewspaperAudioMode && (engineState === "idle" || engineState === "error")) {
       setNewspaperAudioMode(false);
     }

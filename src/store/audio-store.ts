@@ -4,6 +4,8 @@ import { create } from "zustand";
 import type { AudioLang, AudioProvider, AudioTrack, QueueItem, VoiceGender } from "@/lib/audio-engine";
 import { queueToAudioTracks, toAudioTrack } from "@/lib/audio-engine";
 
+export const NEWS_PREVIEW_DURATION_SECONDS = 60;
+
 export interface AudioStoreState {
   currentTrack: AudioTrack | null;
   title: string;
@@ -91,7 +93,7 @@ const initialState: AudioStoreState = {
   requestedSeek: null,
   replayNonce: 0,
   previewMode: false,
-  previewDuration: 30,
+  previewDuration: NEWS_PREVIEW_DURATION_SECONDS,
 };
 
 function clamp(value: number, min: number, max: number): number {
@@ -114,7 +116,7 @@ function applyTrack(track: AudioTrack, state: AudioStoreState, openPopup = false
     isPlaying: true,
     isLoading: true,
     isPopupOpen: openPopup || state.isPopupOpen,
-    duration: 0,
+    duration: state.previewMode ? state.previewDuration : 0,
     currentTime: 0,
     progress: 0,
     error: null,
@@ -174,7 +176,8 @@ export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set,
   setPopupOpen: (open) => set({ isPopupOpen: open }),
 
   updateProgress: (currentTime, duration) => set((state) => {
-    const nextDuration = Number.isFinite(duration) && duration && duration > 0 ? duration : state.duration;
+    const measuredDuration = Number.isFinite(duration) && duration && duration > 0 ? duration : state.duration;
+    const nextDuration = state.previewMode ? state.previewDuration : measuredDuration;
     const nextCurrentTime = clamp(currentTime, 0, nextDuration || currentTime);
     return {
       currentTime: nextCurrentTime,
@@ -278,5 +281,9 @@ export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set,
     ...(state.currentTrack ? applyTrack(state.currentTrack, state) : {}),
   }),
 
-  setPreviewMode: (mode, duration = 30) => set({ previewMode: mode, previewDuration: duration }),
+  setPreviewMode: (mode, duration = NEWS_PREVIEW_DURATION_SECONDS) => set((state) => ({
+    previewMode: mode,
+    previewDuration: duration,
+    duration: mode && state.currentTrack ? duration : state.duration,
+  })),
 }));

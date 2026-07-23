@@ -42,6 +42,7 @@ export default function NewspaperMiniPlayer() {
     <AnimatePresence>
       {!isPopupOpen && (
         <motion.div
+          key="desktop-newspaper-player"
           role="region"
           initial={{ opacity: 0, y: 28 }}
           animate={{ opacity: 1, y: 0 }}

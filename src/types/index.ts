@@ -12,7 +12,7 @@ export type NewsCategory =
   | "தமிழ்நாடு வேளாண்மை"
   | "தமிழ்நாடு உள்ளூர்";
 export type TimePeriod = "all" | "morning" | "afternoon" | "evening" | "night";
-export type ReactionType = "love" | "trending" | "celebrate" | "helpful";
+export type ReactionType = "like" | "love" | "trending" | "celebrate" | "helpful";
 export type RetentionCategory = "breaking" | "latest" | "recent" | "archived";
 export type SyncStatus = "running" | "success" | "error";
 export type VideoStatus = "pending" | "generating" | "completed" | "failed" | "disabled";
