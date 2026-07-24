@@ -165,6 +165,9 @@ export interface UserProfile {
   id: string;
   username: string;
   email: string;
+  mobileNumber?: string;
+  dateOfBirth?: string;
+  hasPassword?: boolean;
   passwordHash: string;
   profileImage: string;
   language?: "ta" | "en";

@@ -2,7 +2,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useUserStore } from "@/store/user-store";
 import { useAppStore } from "@/store/app-store";
-import { LogOut, Bookmark, User } from "lucide-react";
+import { LogOut, Bookmark, Clock, User } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
 
 export default function ProfileMenu() {
@@ -67,6 +67,13 @@ export default function ProfileMenu() {
             >
               <Bookmark size={13} />
               {t("common.savedArticles")}
+            </button>
+            <button
+              onClick={() => { setOpen(false); setActiveNav("history"); }}
+              className="flex items-center gap-2 w-full px-3 py-2 text-xs text-foreground-secondary hover:bg-surface-highlight transition-colors cursor-pointer"
+            >
+              <Clock size={13} />
+              {t("common.readingHistory")}
             </button>
           </div>
 

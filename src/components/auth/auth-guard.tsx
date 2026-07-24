@@ -1,37 +1,41 @@
 "use client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useUserStore, bootstrapAuth } from "@/store/user-store";
+import { useAppStore } from "@/store/app-store";
 import LoginForm from "@/components/auth/login-form";
-import RegisterForm from "@/components/auth/register-form";
 import { useLanguage } from "@/components/language-provider";
 
 export default function AuthGuard({ children }: { children: React.ReactNode }) {
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const currentUser = useUserStore((s) => s.currentUser);
+  const loadUserActivity = useAppStore((s) => s.loadUserActivity);
   const { t } = useLanguage();
-  const [view, setView] = useState<"login" | "register">("login");
-  const [checkingBrowserUser, setCheckingBrowserUser] = useState(true);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const loadedActivityFor = useRef<string | null>(null);
 
   useEffect(() => {
-    const storeState = useUserStore.getState();
+    let active = true;
+    void bootstrapAuth().then(async (user) => {
+      if (!active || !user) return;
+      loadedActivityFor.current = user.id;
+      await loadUserActivity();
+    }).finally(() => {
+      if (active) setCheckingSession(false);
+    });
+    return () => { active = false; };
+  }, [loadUserActivity]);
 
-    if (storeState.currentUser && !storeState.isAuthenticated) {
-      useUserStore.setState({ isAuthenticated: true });
-      queueMicrotask(() => setCheckingBrowserUser(false));
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser) {
+      loadedActivityFor.current = null;
       return;
     }
+    if (loadedActivityFor.current === currentUser.id) return;
+    loadedActivityFor.current = currentUser.id;
+    void loadUserActivity();
+  }, [currentUser, isAuthenticated, loadUserActivity]);
 
-    if (!storeState.isAuthenticated) {
-      const user = bootstrapAuth();
-      if (user) {
-        useUserStore.setState({ currentUser: user, isAuthenticated: true });
-      }
-    }
-
-    queueMicrotask(() => setCheckingBrowserUser(false));
-  }, []);
-
-  if (checkingBrowserUser) {
+  if (checkingSession) {
     return (
       <div className="min-h-screen grid place-items-center bg-background px-6">
         <div className="kural-glass-panel max-w-sm w-full text-center p-8 rounded-[28px]">
@@ -49,9 +53,5 @@ export default function AuthGuard({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (view === "register") {
-    return <RegisterForm onSwitch={() => setView("login")} />;
-  }
-
-  return <LoginForm onSwitch={() => setView("register")} />;
+  return <LoginForm />;
 }

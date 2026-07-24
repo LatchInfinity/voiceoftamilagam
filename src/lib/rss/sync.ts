@@ -9,6 +9,8 @@ import { backfillArticleVideos, resolveArticleVideo } from "@/lib/news-video";
 import { getArticleTopicImage } from "@/lib/ai-image-url";
 import { ensureCachedAiImage } from "@/lib/ai-image-cache";
 import { translateArticleToEnglish } from "@/lib/news-translation";
+import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
+import { ensurePermanentNews } from "@/lib/permanent-news";
 
 const RSS_SYNC_CONCURRENCY = 4;
 export const RSS_AUTO_SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000;
@@ -84,6 +86,18 @@ function errorMessage(err: unknown): string {
 
 function generateId(): string {
   return crypto.randomUUID();
+}
+
+async function persistArticlePermanently(articleId: string): Promise<void> {
+  if (!isPrismaConfigured()) return;
+  try {
+    await ensurePermanentNews(getPrisma(), articleId);
+  } catch (err: unknown) {
+    console.warn("[RSS] PostgreSQL news persistence skipped", {
+      articleId,
+      error: errorMessage(err),
+    });
+  }
 }
 
 function isDuplicateByHash(db: ReturnType<typeof getDbInstance>, hash: string): boolean {
@@ -577,6 +591,7 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           retention,
         });
         if (inserted) {
+          await persistArticlePermanently(articleId);
           articlesNew++;
           totalNew++;
           console.log(`[IMAGE] SAVE id=${articleId} title="${article.title.slice(0, 60)}" category=${filterResult.category} status=SUCCESS`);
@@ -854,6 +869,7 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         retention,
       });
       if (inserted) {
+        await persistArticlePermanently(articleId);
         articlesNew++;
         console.log(`[IMAGE] SAVE id=${articleId} title="${article.title.slice(0, 60)}" category=${filterResult.category} status=SUCCESS`);
       } else {

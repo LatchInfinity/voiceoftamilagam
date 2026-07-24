@@ -243,7 +243,7 @@ export default function AudioNewsPage() {
     }
 
     const index = Math.max(0, audioItems.findIndex((article) => article.id === item.id));
-    trackReading();
+    trackReading(item.id);
     setAudioLanguage(language);
     setPopupOpen(false);
     setTrack(toQueueItem(item), {

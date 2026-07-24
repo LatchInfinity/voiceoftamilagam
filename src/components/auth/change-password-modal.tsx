@@ -8,6 +8,7 @@ import { knownMessageKey } from "@/lib/i18n";
 
 export default function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const changePassword = useUserStore((s) => s.changePassword);
+  const currentUser = useUserStore((s) => s.currentUser);
   const { t } = useLanguage();
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -18,15 +19,16 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [loading, setLoading] = useState(false);
+  const hasExistingPassword = Boolean(currentUser?.hasPassword);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
-    if (!currentPw) { setError(t("profile.enterCurrentPassword")); return; }
+    if (hasExistingPassword && !currentPw) { setError(t("profile.enterCurrentPassword")); return; }
     if (newPw.length < 8) { setError(t("profile.passwordMin")); return; }
     if (newPw !== confirmPw) { setError(t("profile.passwordMismatch")); return; }
     setLoading(true);
-    const result = await changePassword(currentPw, newPw);
+    const result = await changePassword(hasExistingPassword ? currentPw : "", newPw);
     setLoading(false);
     if (!result.success) {
       setError(t(knownMessageKey(result.error) || "profile.changePasswordFailed"));
@@ -64,15 +66,17 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
           </div>
         ) : (
           <form onSubmit={handleSubmit} className="p-4 flex flex-col gap-3">
-            <div>
-              <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.currentPassword")}</label>
-              <div className="relative">
-                <input type={showCurrent ? "text" : "password"} value={currentPw} onChange={e => setCurrentPw(e.target.value)} className={inputClass} placeholder={t("profile.enterCurrentPassword")} autoComplete="current-password" />
-                <button type="button" onClick={() => setShowCurrent(!showCurrent)} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-secondary cursor-pointer">
-                  {showCurrent ? <EyeOff size={13} /> : <Eye size={13} />}
-                </button>
+            {hasExistingPassword && (
+              <div>
+                <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.currentPassword")}</label>
+                <div className="relative">
+                  <input type={showCurrent ? "text" : "password"} value={currentPw} onChange={e => setCurrentPw(e.target.value)} className={inputClass} placeholder={t("profile.enterCurrentPassword")} autoComplete="current-password" />
+                  <button type="button" onClick={() => setShowCurrent(!showCurrent)} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-secondary cursor-pointer">
+                    {showCurrent ? <EyeOff size={13} /> : <Eye size={13} />}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
             <div>
               <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.newPassword")}</label>
               <div className="relative">

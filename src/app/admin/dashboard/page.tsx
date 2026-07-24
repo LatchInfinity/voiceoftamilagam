@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import {
   Newspaper, Database, Rss, Image as ImageIcon, Headphones,
   BarChart3, Clock, HardDrive, ArrowLeft, RefreshCw, AlertTriangle,
-  Play, Share2, Bookmark, Heart,
+  Play, Share2, Bookmark, Heart, Users, MailCheck, Activity, BookOpen, MessageSquare,
 } from "lucide-react";
 
 interface DashboardData {
@@ -20,6 +20,14 @@ interface DashboardData {
   totalShares: number;
   totalSaves: number;
   totalReactions: number;
+  totalComments: number;
+  totalUsers: number;
+  verifiedEmails: number;
+  activeUsers: number;
+  totalNews: number;
+  savedArticlesCount: number;
+  readingHistoryCount: number;
+  reactionsCount: number;
   lastSync: string | null;
   dbSize: number;
 }
@@ -94,6 +102,10 @@ export default function DashboardPage() {
 
         {data && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard icon={<Users size={20} />} label="Total Users" value={data.totalUsers} color="#38bdf8" />
+            <StatCard icon={<MailCheck size={20} />} label="Verified Emails" value={data.verifiedEmails} color="#22c55e" />
+            <StatCard icon={<Activity size={20} />} label="Active Users" value={data.activeUsers} color="#fb7185" />
+            <StatCard icon={<Database size={20} />} label="Total News" value={data.totalNews || data.totalArticles} color="#818cf8" />
             <StatCard icon={<Newspaper size={20} />} label="Today's Articles" value={data.todayArticles} color="#2dd4bf" />
             <StatCard icon={<Database size={20} />} label="Total Articles" value={data.totalArticles} color="#818cf8" />
             <StatCard icon={<Rss size={20} />} label="RSS Active/Failed" value={`${data.rssSourcesActive} / ${data.rssSourcesFailed}`} color="#f59e0b" />
@@ -101,8 +113,10 @@ export default function DashboardPage() {
             <StatCard icon={<Headphones size={20} />} label="Audio Gen/Cached" value={`${data.todayAudio} / ${data.cachedAudio}`} color="#34d399" />
             <StatCard icon={<Play size={20} />} label="Total Plays" value={data.totalPlays} color="#60a5fa" />
             <StatCard icon={<Share2 size={20} />} label="Total Shares" value={data.totalShares} color="#a78bfa" />
-            <StatCard icon={<Bookmark size={20} />} label="Total Saves" value={data.totalSaves} color="#fbbf24" />
-            <StatCard icon={<Heart size={20} />} label="Total Reactions" value={data.totalReactions} color="#f87171" />
+            <StatCard icon={<Bookmark size={20} />} label="Saved Articles" value={data.savedArticlesCount || data.totalSaves} color="#fbbf24" />
+            <StatCard icon={<BookOpen size={20} />} label="Reading History" value={data.readingHistoryCount} color="#14b8a6" />
+            <StatCard icon={<MessageSquare size={20} />} label="Comments" value={data.totalComments} color="#c084fc" />
+            <StatCard icon={<Heart size={20} />} label="Reactions" value={data.reactionsCount || data.totalReactions} color="#f87171" />
             <StatCard icon={<Clock size={20} />} label="Last Sync" value={data.lastSync ? new Date(data.lastSync).toLocaleString() : "Never"} color="#2dd4bf" />
             <StatCard icon={<HardDrive size={20} />} label="DB Size" value={formatBytes(data.dbSize)} color="#94a3b8" />
           </div>

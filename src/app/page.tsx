@@ -15,7 +15,7 @@ import { useLanguage } from "@/components/language-provider";
 import { BreakingNewsBar, TopStory, CategoryStrips } from "@/components/home";
 import { getCategoryEmoji } from "@/lib/category-images";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import { Bookmark, RefreshCw } from "lucide-react";
+import { Bookmark, Clock, RefreshCw } from "lucide-react";
 
 const CATEGORY_ICON_MAP: Record<string, string> = {
   "தமிழ்நாடு அரசியல்": getCategoryEmoji("Politics"),
@@ -41,7 +41,7 @@ function deduplicateById<T extends { id: string }>(items: T[]): T[] {
 }
 
 export default function HomePage() {
-  const { activeNav, savedArticles = [], setActiveNav } = useAppStore();
+  const { activeNav, savedArticles = [], readingHistory = [], setActiveNav } = useAppStore();
   const storeArticles = useNewsStore((s) => s.articles);
   const hasNewArticles = useNewsStore((s) => s.hasNewArticles);
   const newArticlesCount = useNewsStore((s) => s.newArticlesCount);
@@ -63,6 +63,19 @@ export default function HomePage() {
 
   const newsData = useMemo(() => deduplicateById(storeArticles), [storeArticles]);
   const savedItems = useMemo(() => deduplicateById(newsData.filter((n) => savedArticles.includes(n.id))), [newsData, savedArticles]);
+  const historyItems = useMemo(() => {
+    const byId = new Map(newsData.map((item) => [item.id, item]));
+    const seen = new Set<string>();
+    return readingHistory
+      .map((entry) => entry.articleId)
+      .filter((id) => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((id) => byId.get(id))
+      .filter((item): item is NonNullable<typeof item> => Boolean(item));
+  }, [newsData, readingHistory]);
 
   return (
     <AuthGuard>
@@ -130,6 +143,28 @@ export default function HomePage() {
           ) : (
             <div className="kural-news-grid">
               {savedItems.map((item, i) => (
+                <NewsCard key={item.id} item={item} index={i} language={language} animatedThumbnail />
+              ))}
+            </div>
+          )}
+        </main>
+      )}
+
+      {activeNav === "history" && (
+        <main className="max-w-7xl mx-auto px-4 py-8 min-h-screen">
+          <div className="notranslate flex items-center gap-2 mb-6" translate="no">
+            <Clock size={16} className="text-accent" />
+            <h1 className="text-lg font-bold tracking-tight text-foreground">{t("common.readingHistory")}</h1>
+            <div className="h-px flex-1" style={{ background: "var(--color-border)" }} />
+          </div>
+          {historyItems.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-20">
+              <Clock size={40} className="text-foreground-secondary/10 mb-4" />
+              <p className="text-foreground-secondary/50 text-sm mb-1">{t("home.noReadingHistory")}</p>
+            </div>
+          ) : (
+            <div className="kural-news-grid">
+              {historyItems.map((item, i) => (
                 <NewsCard key={item.id} item={item} index={i} language={language} animatedThumbnail />
               ))}
             </div>

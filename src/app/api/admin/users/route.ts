@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDbInstance } from "@/lib/db";
 import { getSessionCookieName, validateSession } from "@/lib/admin-session";
+import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,12 +40,70 @@ interface DbUser {
   updated_at: string;
 }
 
+function toAdminRole(role: string): "USER" | "ADMIN" | "MODERATOR" | null {
+  const normalized = role.trim().toUpperCase();
+  if (normalized === "USER" || normalized === "ADMIN" || normalized === "MODERATOR") return normalized;
+  return null;
+}
+
+async function getPostgresUsers() {
+  const prisma = getPrisma();
+  const [users, blockedUsers, adminUsers, activeSessions] = await Promise.all([
+    prisma.user.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.user.count({ where: { blocked: true } }),
+    prisma.user.count({ where: { role: "ADMIN" } }),
+    prisma.userSession.count({
+      where: {
+        revokedAt: null,
+        expiresAt: { gt: new Date() },
+        lastSeenAt: { gt: new Date(Date.now() - 15 * 60 * 1000) },
+      },
+    }),
+  ]);
+
+  const safeUsers = users.map((u) => ({
+    id: u.id,
+    username: u.name,
+    email: u.email,
+    profileImage: u.profileImage || "",
+    language: u.preferredLanguage,
+    role: u.role.toLowerCase(),
+    blocked: u.blocked,
+    blockedAt: u.blockedAt?.toISOString() || null,
+    blockedBy: u.blockedBy,
+    banReason: u.banReason,
+    points: u.points,
+    level: u.level,
+    readingStreak: u.readingStreak,
+    listeningStreak: u.listeningStreak,
+    lastActiveAt: u.lastActiveAt?.toISOString() || u.lastLogin?.toISOString() || null,
+    createdAt: u.createdAt.toISOString(),
+    updatedAt: u.updatedAt.toISOString(),
+  }));
+
+  return {
+    users: safeUsers,
+    totalUsers: users.length,
+    blockedUsers,
+    adminUsers,
+    activeUsers: Math.max(0, users.length - blockedUsers),
+    activeSessions,
+  };
+}
+
 export async function GET(request: NextRequest) {
   if (!isAuthorized(request)) {
     return NextResponse.json({ success: false, error: "Unauthorized" } satisfies ApiResponse, { status: 401 });
   }
 
   try {
+    if (isPrismaConfigured()) {
+      return NextResponse.json({
+        success: true,
+        data: await getPostgresUsers(),
+      } satisfies ApiResponse);
+    }
+
     const db = getDbInstance();
     const users = db.prepare("SELECT * FROM users ORDER BY created_at DESC").all() as DbUser[];
     const totalUsers = users.length;
@@ -100,9 +159,93 @@ export async function POST(request: NextRequest) {
   }
 
   const { action, params = {} } = body;
-  const db = getDbInstance();
-
   try {
+    if (isPrismaConfigured()) {
+      const prisma = getPrisma();
+      switch (action) {
+        case "sync":
+          return NextResponse.json({ success: true, data: { synced: 0 } } satisfies ApiResponse);
+
+        case "block": {
+          const userId = params.userId as string;
+          const reason = (params.reason as string) || "Blocked by admin";
+          if (!userId) {
+            return NextResponse.json({ success: false, error: "userId is required" } satisfies ApiResponse, { status: 400 });
+          }
+          const existing = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+          if (!existing) {
+            return NextResponse.json({ success: false, error: "User not found" } satisfies ApiResponse, { status: 404 });
+          }
+          await prisma.$transaction([
+            prisma.user.update({
+              where: { id: userId },
+              data: { blocked: true, blockedAt: new Date(), blockedBy: "admin", banReason: reason },
+            }),
+            prisma.userSession.updateMany({
+              where: { userId, revokedAt: null },
+              data: { revokedAt: new Date() },
+            }),
+          ]);
+          return NextResponse.json({ success: true, data: { userId, blocked: true } } satisfies ApiResponse);
+        }
+
+        case "unblock": {
+          const userId = params.userId as string;
+          if (!userId) {
+            return NextResponse.json({ success: false, error: "userId is required" } satisfies ApiResponse, { status: 400 });
+          }
+          await prisma.user.update({
+            where: { id: userId },
+            data: { blocked: false, blockedAt: null, blockedBy: null, banReason: null },
+          });
+          return NextResponse.json({ success: true, data: { userId, blocked: false } } satisfies ApiResponse);
+        }
+
+        case "delete": {
+          const userId = params.userId as string;
+          if (!userId) {
+            return NextResponse.json({ success: false, error: "userId is required" } satisfies ApiResponse, { status: 400 });
+          }
+          const existing = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+          if (!existing) {
+            return NextResponse.json({ success: false, error: "User not found" } satisfies ApiResponse, { status: 404 });
+          }
+          if (existing.role === "ADMIN") {
+            return NextResponse.json({ success: false, error: "Cannot delete admin users" } satisfies ApiResponse, { status: 400 });
+          }
+          await prisma.user.delete({ where: { id: userId } });
+          return NextResponse.json({ success: true, data: { deletedId: userId } } satisfies ApiResponse);
+        }
+
+        case "update-role": {
+          const userId = params.userId as string;
+          const role = typeof params.role === "string" ? toAdminRole(params.role) : null;
+          if (!userId || !role) {
+            return NextResponse.json({ success: false, error: "Valid userId and role are required" } satisfies ApiResponse, { status: 400 });
+          }
+          await prisma.user.update({ where: { id: userId }, data: { role } });
+          return NextResponse.json({ success: true, data: { userId, role: role.toLowerCase() } } satisfies ApiResponse);
+        }
+
+        case "add-points": {
+          const userId = params.userId as string;
+          const points = params.points as number;
+          if (!userId || typeof points !== "number") {
+            return NextResponse.json({ success: false, error: "userId and points are required" } satisfies ApiResponse, { status: 400 });
+          }
+          await prisma.user.update({
+            where: { id: userId },
+            data: { points: { increment: points } },
+          });
+          return NextResponse.json({ success: true, data: { userId, addedPoints: points } } satisfies ApiResponse);
+        }
+
+        default:
+          return NextResponse.json({ success: false, error: `Unknown action: ${action}` } satisfies ApiResponse, { status: 400 });
+      }
+    }
+
+    const db = getDbInstance();
     switch (action) {
       case "sync": {
         const users = (params.users as Array<Record<string, unknown>>) || [];

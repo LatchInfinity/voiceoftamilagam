@@ -161,7 +161,7 @@ export default function NewsCard({
 
   const handlePlay = useCallback((e: React.MouseEvent) => {
     e.stopPropagation();
-    trackReading();
+    trackReading(item.id);
     setAudioLanguage(language);
     const playItem = toQueueItem(item);
     const storeArticles = useNewsStore.getState().articles;

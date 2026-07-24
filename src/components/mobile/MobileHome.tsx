@@ -1,18 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { CSSProperties, FormEvent } from "react";
+import type { CSSProperties } from "react";
 import {
   Bookmark,
   BookmarkCheck,
   Camera,
-  Eye,
-  EyeOff,
+  Clock,
   ExternalLink,
   Headphones,
   Home,
   Languages,
   Lock,
+  LogOut,
   Newspaper,
   Pause,
   Play,
@@ -32,6 +32,7 @@ import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { MobileNewspaperView } from "@/components/newspaper/newspaper-intro";
 import NewsReactions from "@/components/news-reactions";
+import ChangePasswordModal from "@/components/auth/change-password-modal";
 import { useLanguage } from "@/components/language-provider";
 import type { QueueItem } from "@/lib/audio-engine";
 import {
@@ -42,7 +43,6 @@ import {
 } from "@/lib/news-text";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import { knownMessageKey } from "@/lib/i18n";
 import type { NewsItem } from "@/types";
 
 const PROFILE_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
@@ -69,7 +69,7 @@ const MOBILE_NAV_ITEMS = [
 
 type MobileCategoryId = (typeof MOBILE_CATEGORY_FILTERS)[number]["id"];
 type MobileCategoryFilter = (typeof MOBILE_CATEGORY_FILTERS)[number];
-type MobileNavId = (typeof MOBILE_NAV_ITEMS)[number]["id"] | "categories";
+type MobileNavId = (typeof MOBILE_NAV_ITEMS)[number]["id"] | "categories" | "history";
 
 function dedupeById(items: NewsItem[]): NewsItem[] {
   const seen = new Map<string, NewsItem>();
@@ -178,6 +178,7 @@ function resolveNav(activeNav: string): MobileNavId {
     || activeNav === "saved"
     || activeNav === "profile"
     || activeNav === "categories"
+    || activeNav === "history"
   ) {
     return activeNav;
   }
@@ -190,6 +191,7 @@ export default function MobileHome() {
   const setActiveNav = useAppStore((s) => s.setActiveNav);
   const playNews = useAppStore((s) => s.playNews);
   const savedArticles = useAppStore((s) => s.savedArticles);
+  const readingHistory = useAppStore((s) => s.readingHistory);
   const saveArticle = useAppStore((s) => s.saveArticle);
   const unsaveArticle = useAppStore((s) => s.unsaveArticle);
   const addToast = useAppStore((s) => s.addToast);
@@ -206,7 +208,7 @@ export default function MobileHome() {
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
 
   const currentUser = useUserStore((s) => s.currentUser);
-  const changePassword = useUserStore((s) => s.changePassword);
+  const logout = useUserStore((s) => s.logout);
   const updateProfileImage = useUserStore((s) => s.updateProfileImage);
   const removeProfileImage = useUserStore((s) => s.removeProfileImage);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
@@ -251,6 +253,19 @@ export default function MobileHome() {
     () => dedupeById(newsData.filter((item) => savedArticles.includes(item.id))),
     [newsData, savedArticles],
   );
+  const historyItems = useMemo(() => {
+    const byId = new Map(newsData.map((item) => [item.id, item]));
+    const seen = new Set<string>();
+    return readingHistory
+      .map((entry) => entry.articleId)
+      .filter((id) => {
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .map((id) => byId.get(id))
+      .filter((item): item is NewsItem => Boolean(item));
+  }, [newsData, readingHistory]);
   const groupedSections = useMemo(() => {
     return TAMIL_NADU_NEWS_CATEGORIES.map((cat) => ({
       category: cat,
@@ -272,7 +287,7 @@ export default function MobileHome() {
     const queueIndex = Math.max(0, Math.min(index, scopedQueue.length - 1));
     setPreviewMode(true, NEWS_PREVIEW_DURATION_SECONDS);
     setAudioLanguage(language);
-    trackReading();
+    trackReading(item.id);
     playNews(toQueueItem(item), queueIndex, scopedQueue.map(toQueueItem));
     setPopupOpen(false);
   }, [language, latest, playNews, setAudioLanguage, setPopupOpen, setPreviewMode, trackReading]);
@@ -435,6 +450,23 @@ export default function MobileHome() {
         </main>
       )}
 
+      {nav === "history" && (
+        <main className="kural-mobile-main">
+          <MobilePageTitle eyebrow={t("common.profile")} title={t("common.readingHistory")} count={historyItems.length} />
+          {historyItems.length > 0 ? (
+            <MobileArticleList
+              items={historyItems}
+              savedArticles={savedArticles}
+              onPlay={playItem}
+              onSave={toggleSave}
+              onShare={(item) => { void shareItem(item); }}
+            />
+          ) : (
+            <EmptyMobileState title={t("home.noReadingHistory")} />
+          )}
+        </main>
+      )}
+
       {nav === "categories" && (
         <main className="kural-mobile-main">
           <MobilePageTitle eyebrow={t("common.browse")} title={t("common.categories")} count={MOBILE_CATEGORY_FILTERS.length - 1} />
@@ -481,6 +513,9 @@ export default function MobileHome() {
               <div className="min-w-0">
                 <h2 className="truncate text-lg font-black text-[var(--mobile-ink)]">{currentUser?.username || "Kural listener"}</h2>
                 <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">{currentUser?.email || t("mobile.profileFallback")}</p>
+                {currentUser?.mobileNumber && (
+                  <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">{currentUser.mobileNumber}</p>
+                )}
               </div>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-2">
@@ -500,6 +535,22 @@ export default function MobileHome() {
                 <Lock size={14} />
                 <span>{t("profile.changePassword")}</span>
               </button>
+              <button
+                type="button"
+                onClick={() => setActiveNav("saved")}
+                className="kural-mobile-account-action"
+              >
+                <Bookmark size={14} />
+                <span>{t("common.savedArticles")}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveNav("history")}
+                className="kural-mobile-account-action"
+              >
+                <Clock size={14} />
+                <span>{t("common.readingHistory")}</span>
+              </button>
             </div>
             {currentUser && profilePanel === "picture" && (
               <MobileProfilePicturePanel
@@ -510,10 +561,7 @@ export default function MobileHome() {
               />
             )}
             {profilePanel === "password" && (
-              <MobileChangePasswordPanel
-                onClose={() => setProfilePanel(null)}
-                changePassword={changePassword}
-              />
+              <ChangePasswordModal onClose={() => setProfilePanel(null)} />
             )}
             <button
               type="button"
@@ -522,6 +570,14 @@ export default function MobileHome() {
             >
               <Languages size={14} />
               {language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil")}
+            </button>
+            <button
+              type="button"
+              onClick={logout}
+              className="mt-2 inline-flex h-10 w-full items-center justify-center gap-2 rounded-full border border-[var(--mobile-border)] bg-white text-xs font-black text-[var(--mobile-ink)]"
+            >
+              <LogOut size={14} />
+              {t("profile.logout")}
             </button>
           </section>
         </main>
@@ -1074,150 +1130,6 @@ function MobileProfilePicturePanel({
         {error && <p className="text-center text-[10px] font-bold text-red-600">{error}</p>}
       </div>
     </div>
-  );
-}
-
-function MobileChangePasswordPanel({
-  onClose,
-  changePassword,
-}: {
-  onClose: () => void;
-  changePassword: (current: string, newPw: string) => { success: boolean; error?: string };
-}) {
-  const { t } = useLanguage();
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [confirmPw, setConfirmPw] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setError("");
-    if (!currentPw) {
-      setError(t("profile.enterCurrentPassword"));
-      return;
-    }
-    if (newPw.length < 8) {
-      setError(t("profile.passwordMin"));
-      return;
-    }
-    if (newPw !== confirmPw) {
-      setError(t("profile.passwordMismatch"));
-      return;
-    }
-    setLoading(true);
-    const result = changePassword(currentPw, newPw);
-    setLoading(false);
-    if (!result.success) {
-      setError(t(knownMessageKey(result.error) || "profile.changePasswordFailed"));
-      return;
-    }
-    setSuccess(true);
-    window.setTimeout(onClose, 1300);
-  };
-
-  return (
-    <div className="kural-mobile-account-panel">
-      {success ? (
-        <div className="py-3 text-center">
-          <p className="text-xs font-black text-[var(--mobile-red)]">{t("profile.passwordChanged")}</p>
-          <p className="mt-1 text-[10px] font-semibold text-[var(--mobile-muted)]">{t("profile.passwordUpdated")}</p>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Lock size={13} className="text-[var(--mobile-red)]" />
-            <span className="text-xs font-black text-[var(--mobile-ink)]">{t("profile.changePassword")}</span>
-            <button type="button" onClick={onClose} className="kural-mobile-card-icon ml-auto" aria-label={t("common.close")}>
-              <X size={11} />
-            </button>
-          </div>
-          <MobilePasswordField
-            label={t("profile.currentPassword")}
-            value={currentPw}
-            show={showCurrent}
-            autoComplete="current-password"
-            placeholder={t("profile.enterCurrentPassword")}
-            onChange={setCurrentPw}
-            onToggle={() => setShowCurrent((show) => !show)}
-          />
-          <MobilePasswordField
-            label={t("profile.newPassword")}
-            value={newPw}
-            show={showNew}
-            autoComplete="new-password"
-            placeholder={t("profile.minimumEight")}
-            onChange={setNewPw}
-            onToggle={() => setShowNew((show) => !show)}
-          />
-          <MobilePasswordField
-            label={t("profile.confirmPassword")}
-            value={confirmPw}
-            show={showConfirm}
-            autoComplete="new-password"
-            placeholder={t("profile.reenterNewPassword")}
-            onChange={setConfirmPw}
-            onToggle={() => setShowConfirm((show) => !show)}
-          />
-          {error && <p className="text-center text-[10px] font-bold text-red-600">{error}</p>}
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={onClose} className="kural-mobile-account-secondary">
-              {t("common.cancel")}
-            </button>
-            <button type="submit" disabled={loading} className="kural-mobile-account-primary disabled:opacity-50">
-              {loading ? t("profile.saving") : t("profile.savePassword")}
-            </button>
-          </div>
-        </form>
-      )}
-    </div>
-  );
-}
-
-function MobilePasswordField({
-  label,
-  value,
-  show,
-  autoComplete,
-  placeholder,
-  onChange,
-  onToggle,
-}: {
-  label: string;
-  value: string;
-  show: boolean;
-  autoComplete: string;
-  placeholder: string;
-  onChange: (value: string) => void;
-  onToggle: () => void;
-}) {
-  return (
-    <label className="block">
-      <span className="mb-1 block text-[10px] font-black text-[var(--mobile-muted)]">{label}</span>
-      <span className="relative block">
-        <input
-          type={show ? "text" : "password"}
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
-          autoComplete={autoComplete}
-          placeholder={placeholder}
-          className="h-10 w-full rounded-lg border border-[var(--mobile-border)] bg-white px-3 pr-9 text-xs font-bold text-[var(--mobile-ink)] outline-none placeholder:text-[var(--mobile-muted)]"
-        />
-        <button
-          type="button"
-          onClick={onToggle}
-          className="absolute right-2 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-[var(--mobile-muted)]"
-          aria-label={show ? "Hide password" : "Show password"}
-        >
-          {show ? <EyeOff size={13} /> : <Eye size={13} />}
-        </button>
-      </span>
-    </label>
   );
 }
 

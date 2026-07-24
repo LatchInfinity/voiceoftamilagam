@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { getDbInstance } from "@/lib/db";
+import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { RSS_SOURCES } from "@/lib/rss/sources";
 import {
   getSessionCookieName,
@@ -169,8 +170,80 @@ function safeQuery<T>(fn: () => T, fallback: T): T {
 
 // ─── Section Handlers ────────────────────────────────────────────────
 
-function handleDashboard(db: ReturnType<typeof getDbInstance>) {
-  return safeQuery(() => {
+async function getPostgresDashboardMetrics() {
+  if (!isPrismaConfigured()) {
+    return {
+      totalUsers: 0,
+      verifiedEmails: 0,
+      activeUsers: 0,
+      totalNews: 0,
+      savedArticlesCount: 0,
+      readingHistoryCount: 0,
+      reactionsCount: 0,
+      commentsCount: 0,
+    };
+  }
+
+  try {
+    const prisma = getPrisma();
+    const activeSince = new Date(Date.now() - 15 * 60 * 1000);
+    const [
+      totalUsers,
+      verifiedEmails,
+      activeUsers,
+      totalNews,
+      savedArticlesCount,
+      readingHistoryCount,
+      reactionsCount,
+      commentsCount,
+    ] = await Promise.all([
+      prisma.user.count(),
+      prisma.user.count({ where: { emailVerified: true } }),
+      prisma.user.count({
+        where: {
+          sessions: {
+            some: {
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+              lastSeenAt: { gt: activeSince },
+            },
+          },
+        },
+      }),
+      prisma.news.count(),
+      prisma.savedArticle.count(),
+      prisma.readingHistory.count(),
+      prisma.reaction.count(),
+      prisma.comment.count(),
+    ]);
+
+    return {
+      totalUsers,
+      verifiedEmails,
+      activeUsers,
+      totalNews,
+      savedArticlesCount,
+      readingHistoryCount,
+      reactionsCount,
+      commentsCount,
+    };
+  } catch (err) {
+    console.error("[Admin Data] PostgreSQL metrics unavailable", err);
+    return {
+      totalUsers: 0,
+      verifiedEmails: 0,
+      activeUsers: 0,
+      totalNews: 0,
+      savedArticlesCount: 0,
+      readingHistoryCount: 0,
+      reactionsCount: 0,
+      commentsCount: 0,
+    };
+  }
+}
+
+async function handleDashboard(db: ReturnType<typeof getDbInstance>) {
+  const sqliteMetrics = safeQuery(() => {
     const todayArticles = (db
       .prepare("SELECT COUNT(*) as c FROM articles WHERE date(published_at) = date('now')")
       .get() as { c: number }).c;
@@ -207,6 +280,9 @@ function handleDashboard(db: ReturnType<typeof getDbInstance>) {
     const totalReactions = (db
       .prepare("SELECT COALESCE(SUM(reactions_count), 0) as c FROM articles")
       .get() as { c: number }).c;
+    const totalComments = (db
+      .prepare("SELECT COUNT(*) as c FROM comments")
+      .get() as { c: number }).c;
     const lastSync = (db
       .prepare("SELECT MAX(completed_at) as c FROM sync_logs")
       .get() as { c: string | null }).c;
@@ -225,7 +301,7 @@ function handleDashboard(db: ReturnType<typeof getDbInstance>) {
       totalShares,
       totalSaves,
       totalReactions,
-      totalComments: 0,
+      totalComments,
       lastSync,
       dbSize,
     };
@@ -246,6 +322,16 @@ function handleDashboard(db: ReturnType<typeof getDbInstance>) {
     lastSync: null,
     dbSize: 0,
   });
+
+  const postgresMetrics = await getPostgresDashboardMetrics();
+  return {
+    ...sqliteMetrics,
+    ...postgresMetrics,
+    totalNews: postgresMetrics.totalNews || sqliteMetrics.totalArticles,
+    totalSaves: postgresMetrics.savedArticlesCount || sqliteMetrics.totalSaves,
+    totalReactions: postgresMetrics.reactionsCount || sqliteMetrics.totalReactions,
+    totalComments: postgresMetrics.commentsCount || sqliteMetrics.totalComments,
+  };
 }
 
 function handleRss(db: ReturnType<typeof getDbInstance>) {
@@ -1133,7 +1219,7 @@ export async function GET(request: NextRequest) {
 
     switch (section) {
       case "dashboard":
-        data = handleDashboard(db);
+        data = await handleDashboard(db);
         break;
       case "rss":
         data = handleRss(db);

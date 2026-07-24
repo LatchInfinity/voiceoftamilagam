@@ -1,7 +1,6 @@
 import Database from "better-sqlite3";
 import path from "path";
 import fs from "fs";
-import { NEWS_RETENTION_MS } from "@/lib/news-config";
 import { containsEntertainmentContent, isBlockedNewsCategory, isDisplayableNewsCategory } from "@/lib/news-policy";
 import { resolveNewsAnimationScene } from "@/lib/news-animation";
 import { resolveArticleVideo } from "@/lib/news-video";
@@ -119,6 +118,7 @@ const USERS_COLUMNS: ColumnDef[] = [
   { name: "id", definition: "TEXT PRIMARY KEY" },
   { name: "username", definition: "TEXT NOT NULL" },
   { name: "email", definition: "TEXT NOT NULL UNIQUE" },
+  { name: "date_of_birth", definition: "TEXT" },
   { name: "password_hash", definition: "TEXT NOT NULL" },
   { name: "profile_image", definition: "TEXT DEFAULT ''" },
   { name: "language", definition: "TEXT DEFAULT 'ta'" },
@@ -296,6 +296,7 @@ function getTableSchemas(): TableSchema[] {
           id TEXT PRIMARY KEY,
           username TEXT NOT NULL,
           email TEXT NOT NULL UNIQUE,
+          date_of_birth TEXT,
           password_hash TEXT NOT NULL,
           profile_image TEXT DEFAULT '',
           language TEXT DEFAULT 'ta',
@@ -631,22 +632,8 @@ function deleteTtsCacheForArticleIds(articleIds: string[]): void {
 }
 
 export function expireOldArticles(database: Database.Database = getDbInstance()): number {
-  const cutoff = new Date(Date.now() - NEWS_RETENTION_MS).toISOString();
-  const rows = database.prepare(`
-    SELECT id, ai_video_url, video_thumbnail
-    FROM articles
-    WHERE published_at < ?
-  `).all(cutoff) as ArticleVideoFileRow[];
-
-  const ids = rows.map((r) => r.id);
-  deleteTtsCacheForArticleIds(ids);
-
-  const result = database.prepare(`
-    DELETE FROM articles
-    WHERE published_at < ?
-  `).run(cutoff);
-  deleteGeneratedArticleVideoFiles(rows);
-  return result.changes;
+  database.prepare("SELECT 1").get();
+  return 0;
 }
 
 export function purgeBlockedArticles(database: Database.Database = getDbInstance()): number {

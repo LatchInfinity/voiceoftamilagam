@@ -7,6 +7,7 @@ import { getArticleContentText, getArticleDisplayText } from "@/lib/news-text";
 import { useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
+import { authJsonFetch } from "@/lib/client-auth";
 
 function syncCommentToServer(comment: Comment, newsId: string) {
   try {
@@ -33,7 +34,65 @@ function syncCommentToServer(comment: Comment, newsId: string) {
         },
       }),
     }).catch(() => {});
+    if (canPersistUserActivity()) {
+      const parentId = (comment as Comment & { parentId?: string | null }).parentId || null;
+      authJsonFetch("/api/user/comments", {
+        method: "POST",
+        body: JSON.stringify({
+          id: comment.id,
+          articleId: newsId,
+          parentId,
+          text: comment.text,
+          avatar: comment.avatar,
+          likes: comment.likes,
+          likedBy: comment.likedBy || [],
+          createdAt: new Date(comment.timestamp).toISOString(),
+        }),
+      }).catch(() => {});
+    }
   } catch {}
+}
+
+type UserActivityResponse = {
+  savedArticles?: string[];
+  readingHistory?: Array<{ articleId: string; viewedAt: string }>;
+  reactions?: Record<string, "love" | "like">;
+};
+
+function canPersistUserActivity(): boolean {
+  return Boolean(useUserStore.getState().currentUser);
+}
+
+function persistSavedArticle(articleId: string): void {
+  if (!canPersistUserActivity()) return;
+  authJsonFetch("/api/user/saved", {
+    method: "POST",
+    body: JSON.stringify({ articleId }),
+  }).catch(() => {});
+}
+
+function persistUnsavedArticle(articleId: string): void {
+  if (!canPersistUserActivity()) return;
+  authJsonFetch("/api/user/saved", {
+    method: "DELETE",
+    body: JSON.stringify({ articleId }),
+  }).catch(() => {});
+}
+
+function persistReaction(articleId: string, reaction: ReactionType): void {
+  if (!canPersistUserActivity() || (reaction !== "love" && reaction !== "like")) return;
+  authJsonFetch("/api/user/reactions", {
+    method: "POST",
+    body: JSON.stringify({ articleId, reactionType: reaction }),
+  }).catch(() => {});
+}
+
+function persistReactionRemoval(articleId: string): void {
+  if (!canPersistUserActivity()) return;
+  authJsonFetch("/api/user/reactions", {
+    method: "DELETE",
+    body: JSON.stringify({ articleId }),
+  }).catch(() => {});
 }
 
 interface AppState {
@@ -72,6 +131,8 @@ interface AppState {
   savedArticles: string[];
   saveArticle: (articleId: string) => void;
   unsaveArticle: (articleId: string) => void;
+  readingHistory: Array<{ articleId: string; viewedAt: string }>;
+  loadUserActivity: () => Promise<void>;
 
   toasts: Toast[];
   addToast: (message: string, type?: Toast["type"]) => void;
@@ -108,6 +169,7 @@ interface PersistedAppState {
   likedArticles?: string[];
   articleReactions?: Record<string, Record<string, ReactionType>>;
   savedArticles?: string[];
+  readingHistory?: Array<{ articleId: string; viewedAt: string }>;
   comments?: Record<string, PersistedComment[]>;
   commentTranslations?: Record<string, Partial<Record<"ta" | "en", string>>>;
   timeFilter?: TimePeriod;
@@ -214,7 +276,7 @@ export const useAppStore = create<AppState>()(
         })),
 
       articleReactions: {},
-      setReaction: (articleId, reaction) =>
+      setReaction: (articleId, reaction) => {
         set((state) => {
           const current = useUserStore.getState().currentUser;
           const uid = current?.username || "anonymous";
@@ -225,8 +287,10 @@ export const useAppStore = create<AppState>()(
               [articleId]: { ...article, [uid]: reaction },
             },
           };
-        }),
-      removeReaction: (articleId) =>
+        });
+        persistReaction(articleId, reaction);
+      },
+      removeReaction: (articleId) => {
         set((state) => {
           const current = useUserStore.getState().currentUser;
           const uid = current?.username || "anonymous";
@@ -242,7 +306,9 @@ export const useAppStore = create<AppState>()(
           return {
             articleReactions: { ...state.articleReactions, [articleId]: rest },
           };
-        }),
+        });
+        persistReactionRemoval(articleId);
+      },
       getReactionCounts: (articleId) => {
         const article = get().articleReactions[articleId] || {};
         const counts: Record<ReactionType, number> = {
@@ -260,16 +326,46 @@ export const useAppStore = create<AppState>()(
       },
 
       savedArticles: [],
-      saveArticle: (articleId) =>
+      saveArticle: (articleId) => {
         set((state) => ({
           savedArticles: state.savedArticles.includes(articleId)
             ? state.savedArticles
             : [...state.savedArticles, articleId],
-        })),
-      unsaveArticle: (articleId) =>
+        }));
+        persistSavedArticle(articleId);
+      },
+      unsaveArticle: (articleId) => {
         set((state) => ({
           savedArticles: state.savedArticles.filter((id) => id !== articleId),
-        })),
+        }));
+        persistUnsavedArticle(articleId);
+      },
+      readingHistory: [],
+      loadUserActivity: async () => {
+        const current = useUserStore.getState().currentUser;
+        if (!current) {
+          set({ savedArticles: [], articleReactions: {}, readingHistory: [] });
+          return;
+        }
+        try {
+          const activity = await authJsonFetch<UserActivityResponse>("/api/user/activity");
+          const reactions = activity.reactions || {};
+          const articleReactions = Object.entries(reactions).reduce<Record<string, Record<string, ReactionType>>>(
+            (acc, [articleId, reaction]) => {
+              acc[articleId] = { [current.username]: reaction };
+              return acc;
+            },
+            {},
+          );
+          set({
+            savedArticles: Array.isArray(activity.savedArticles) ? activity.savedArticles : [],
+            readingHistory: Array.isArray(activity.readingHistory) ? activity.readingHistory : [],
+            articleReactions,
+          });
+        } catch {
+          set({ savedArticles: [], articleReactions: {}, readingHistory: [] });
+        }
+      },
 
       toasts: [],
       addToast: (message, type = "success") => {
@@ -380,11 +476,9 @@ export const useAppStore = create<AppState>()(
     }),
     {
       name: "kural-app-storage",
-      version: 2,
+      version: 3,
       partialize: (state) => ({
         likedArticles: state.likedArticles,
-        articleReactions: state.articleReactions,
-        savedArticles: state.savedArticles,
         comments: state.comments,
         commentTranslations: state.commentTranslations,
         timeFilter: state.timeFilter,
@@ -394,8 +488,9 @@ export const useAppStore = create<AppState>()(
         const persisted = asPersistedAppState(persistedState);
         const state = {
           likedArticles: persisted.likedArticles ?? [],
-          articleReactions: persisted.articleReactions ?? {},
-          savedArticles: persisted.savedArticles ?? [],
+          articleReactions: {},
+          savedArticles: [],
+          readingHistory: persisted.readingHistory ?? [],
           comments: {} as Record<string, Comment[]>,
           commentTranslations: persisted.commentTranslations ?? {},
           timeFilter: persisted.timeFilter ?? "all",

@@ -71,11 +71,21 @@ const KNOWN_MESSAGE_TO_KEY: Record<string, string> = {
   "Incorrect password": "auth.incorrectPassword",
   "Not logged in": "auth.notLoggedIn",
   "Current password is incorrect": "profile.currentPasswordIncorrect",
+  "Mobile number is required": "auth.mobileRequired",
+  "Invalid mobile number": "auth.invalidMobileNumber",
+  "Invalid date of birth": "auth.invalidDateOfBirth",
   "No audio selected.": "audio.noSelected",
   "Audio playback failed. Please try again.": "audio.playbackFailed",
   "Tap play to start audio.": "audio.tapPlay",
   "Audio playback could not start.": "audio.playbackCouldNotStart",
   "Unable to generate audio.": "audio.generateFailed",
+  "Account is blocked": "auth.accountBlocked",
+  "Email provider is not configured": "auth.emailProviderNotConfigured",
+  "Invalid or expired verification code": "auth.invalidOrExpiredCode",
+  "Invalid verification code": "auth.invalidVerificationCode",
+  "PostgreSQL is not configured": "auth.databaseNotConfigured",
+  "Too many OTP requests. Please try again later.": "auth.tooManyOtpRequests",
+  "Too many verification attempts. Please try again later.": "auth.tooManyVerificationAttempts",
 };
 
 export function isLanguageCode(value: string | null | undefined): value is LanguageCode {

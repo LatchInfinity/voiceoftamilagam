@@ -1,10 +1,10 @@
 "use client";
 import { useState, useRef } from "react";
 import { useUserStore } from "@/store/user-store";
-import { User, Camera, Lock, Trash2, Upload, X, Eye, EyeOff } from "lucide-react";
+import { User, Camera, Lock, Trash2, Upload, X } from "lucide-react";
 import LanguageSwitcher from "@/components/language-switcher";
 import { useLanguage } from "@/components/language-provider";
-import { knownMessageKey } from "@/lib/i18n";
+import ChangePasswordModal from "@/components/auth/change-password-modal";
 
 const ACCEPT = "image/jpeg,image/png,image/webp";
 const MAX_SIZE = 5 * 1024 * 1024;
@@ -13,7 +13,6 @@ export default function ProfilePage() {
   const { t } = useLanguage();
   const currentUser = useUserStore((s) => s.currentUser);
   const logout = useUserStore((s) => s.logout);
-  const changePassword = useUserStore((s) => s.changePassword);
   const updateProfileImage = useUserStore((s) => s.updateProfileImage);
   const removeProfileImage = useUserStore((s) => s.removeProfileImage);
 
@@ -31,7 +30,6 @@ export default function ProfilePage() {
         <div className="md:col-span-2">
           <ProfileSection
             currentUser={currentUser}
-            changePassword={changePassword}
             updateProfileImage={updateProfileImage}
             removeProfileImage={removeProfileImage}
             logout={logout}
@@ -43,17 +41,16 @@ export default function ProfilePage() {
 }
 
 function ProfileSection({
-  currentUser, changePassword, updateProfileImage, removeProfileImage, logout,
+  currentUser, updateProfileImage, removeProfileImage, logout,
 }: {
   currentUser: NonNullable<ReturnType<typeof useUserStore.getState>["currentUser"]>;
-  changePassword: (current: string, newPw: string) => { success: boolean; error?: string };
   updateProfileImage: (url: string) => void;
   removeProfileImage: () => void;
   logout: () => void;
 }) {
   const { t } = useLanguage();
-  const [showPwModal, setShowPwModal] = useState(false);
   const [showPicModal, setShowPicModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   const avatar = currentUser.profileImage || currentUser.username[0].toUpperCase();
   const isImage = currentUser.profileImage.length > 0;
@@ -79,18 +76,22 @@ function ProfileSection({
         <div className="text-center">
           <p className="text-sm font-bold text-foreground">{currentUser.username}</p>
           <p className="text-xs text-foreground-secondary/60 mt-0.5">{currentUser.email}</p>
+          {currentUser.mobileNumber && (
+            <p className="text-xs text-foreground-secondary/60 mt-0.5">{currentUser.mobileNumber}</p>
+          )}
         </div>
-        <div className="flex gap-2 w-full max-w-xs">
+        <div className="flex w-full max-w-xs flex-col gap-2">
           <button
-            onClick={() => setShowPwModal(true)}
-            className="flex items-center justify-center gap-1.5 flex-1 px-3 py-2 text-xs font-semibold text-accent border border-accent/30 rounded-sm hover:bg-accent/5 transition-colors cursor-pointer"
+            type="button"
+            onClick={() => setShowPasswordModal(true)}
+            className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
           >
-            <Lock size={12} />
+            <Lock size={13} />
             {t("profile.changePassword")}
           </button>
           <button
             onClick={() => { logout(); }}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
+            className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
           >
             {t("profile.logout")}
           </button>
@@ -103,10 +104,6 @@ function ProfileSection({
         </div>
       </div>
 
-      {showPwModal && (
-        <ChangePasswordInline onClose={() => setShowPwModal(false)} changePassword={changePassword} />
-      )}
-
       {showPicModal && (
         <ProfilePictureInline
           currentAvatar={currentUser.profileImage}
@@ -115,96 +112,7 @@ function ProfileSection({
           removeProfileImage={removeProfileImage}
         />
       )}
-    </div>
-  );
-}
-
-function ChangePasswordInline({ onClose, changePassword }: {
-  onClose: () => void;
-  changePassword: (current: string, newPw: string) => { success: boolean; error?: string };
-}) {
-  const { t } = useLanguage();
-  const [currentPw, setCurrentPw] = useState("");
-  const [newPw, setNewPw] = useState("");
-  const [confirmPw, setConfirmPw] = useState("");
-  const [showCurrent, setShowCurrent] = useState(false);
-  const [showNew, setShowNew] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState(false);
-  const [loading, setLoading] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    if (!currentPw) { setError(t("profile.enterCurrentPassword")); return; }
-    if (newPw.length < 8) { setError(t("profile.passwordMin")); return; }
-    if (newPw !== confirmPw) { setError(t("profile.passwordMismatch")); return; }
-    setLoading(true);
-    const result = await changePassword(currentPw, newPw);
-    setLoading(false);
-    if (!result.success) {
-      setError(t(knownMessageKey(result.error) || "profile.changePasswordFailed"));
-    } else {
-      setSuccess(true);
-      setTimeout(onClose, 1500);
-    }
-  };
-
-  const inputClass = "w-full bg-background border border-border rounded-sm px-3 py-2 text-xs text-foreground focus:outline-none focus:border-accent transition-colors pr-8";
-
-  return (
-    <div className="border-t border-border p-4">
-      {success ? (
-        <div className="text-center py-4">
-          <div className="text-xs font-semibold text-accent mb-1">{t("profile.passwordChanged")}</div>
-          <div className="text-[10px] text-foreground-secondary/60">{t("profile.passwordUpdated")}</div>
-        </div>
-      ) : (
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-          <div className="flex items-center gap-2 mb-1">
-            <Lock size={12} style={{ color: "var(--color-accent)" }} />
-            <span className="text-xs font-semibold text-foreground">{t("profile.changePassword")}</span>
-            <button type="button" onClick={onClose} className="ml-auto p-1 rounded-sm text-foreground-secondary hover:text-foreground hover:bg-surface-highlight transition-colors cursor-pointer">
-              <X size={12} />
-            </button>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.currentPassword")}</label>
-            <div className="relative">
-              <input type={showCurrent ? "text" : "password"} value={currentPw} onChange={e => setCurrentPw(e.target.value)} className={inputClass} placeholder={t("profile.enterCurrentPassword")} autoComplete="current-password" />
-              <button type="button" onClick={() => setShowCurrent(!showCurrent)} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-secondary cursor-pointer">
-                {showCurrent ? <EyeOff size={12} /> : <Eye size={12} />}
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.newPassword")}</label>
-            <div className="relative">
-              <input type={showNew ? "text" : "password"} value={newPw} onChange={e => setNewPw(e.target.value)} className={inputClass} placeholder={t("profile.passwordMin")} autoComplete="new-password" />
-              <button type="button" onClick={() => setShowNew(!showNew)} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-secondary cursor-pointer">
-                {showNew ? <EyeOff size={12} /> : <Eye size={12} />}
-              </button>
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.confirmPassword")}</label>
-            <div className="relative">
-              <input type={showConfirm ? "text" : "password"} value={confirmPw} onChange={e => setConfirmPw(e.target.value)} className={inputClass} placeholder={t("profile.confirmPassword")} autoComplete="new-password" />
-              <button type="button" onClick={() => setShowConfirm(!showConfirm)} className="absolute right-2 top-1/2 -translate-y-1/2 text-foreground-secondary/40 hover:text-foreground-secondary cursor-pointer">
-                {showConfirm ? <EyeOff size={12} /> : <Eye size={12} />}
-              </button>
-            </div>
-          </div>
-          {error && <div className="text-[10px] text-red-500 text-center">{error}</div>}
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="flex-1 px-3 py-1.5 text-xs text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer">{t("common.cancel")}</button>
-            <button type="submit" disabled={loading} className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-accent rounded-sm hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer">
-              {loading ? t("profile.saving") : t("profile.savePassword")}
-            </button>
-          </div>
-        </form>
-      )}
+      {showPasswordModal && <ChangePasswordModal onClose={() => setShowPasswordModal(false)} />}
     </div>
   );
 }
