@@ -19,7 +19,7 @@ export default function LanguageSwitcher({ compact = false }: { compact?: boolea
       >
         {SUPPORTED_LANGUAGES.map((option) => (
           <option key={option.code} value={option.code}>
-            {option.nativeLabel}
+            {option.label}
           </option>
         ))}
       </select>

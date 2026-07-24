@@ -639,7 +639,7 @@ export default function AudioPlayerPopup() {
                           className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-white/80 transition-colors hover:bg-white/10"
                         >
                           <Languages size={13} />
-                          {language === "ta" ? "தமிழ்" : "English"}
+                          {language === "ta" ? "Tamil" : "English"}
                         </button>
                         <button
                           type="button"

@@ -9,11 +9,12 @@ interface TranslationTree {
 type TranslationParams = Record<string, string | number>;
 
 export const DEFAULT_LANGUAGE: LanguageCode = "ta";
+export const DEFAULT_INTERFACE_LANGUAGE: LanguageCode = "en";
 export const LANGUAGE_COOKIE = "kural-language";
 export const LANGUAGE_STORAGE_KEY = "kural-language";
 
 export const SUPPORTED_LANGUAGES: { code: LanguageCode; label: string; nativeLabel: string }[] = [
-  { code: "ta", label: "Tamil", nativeLabel: "தமிழ்" },
+  { code: "ta", label: "Tamil", nativeLabel: "Tamil" },
   { code: "en", label: "English", nativeLabel: "English" },
 ];
 
@@ -158,11 +159,11 @@ export function categoryKey(category: string | null | undefined): string {
   return CATEGORY_TO_KEY[category] || category.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-export function translateCategory(category: string | null | undefined, language: LanguageCode): string {
-  if (!category) return translate(language, "categories.allNews");
+export function translateCategory(category: string | null | undefined, _language?: LanguageCode): string {
+  void _language;
+  if (!category) return translate(DEFAULT_INTERFACE_LANGUAGE, "categories.allNews");
   const key = CATEGORY_TO_KEY[category];
-  if (key) return translate(language, `categories.${key}`);
-  if (language === "ta") return category.replace("தமிழ்நாடு ", "") || translate(language, "common.news");
+  if (key) return translate(DEFAULT_INTERFACE_LANGUAGE, `categories.${key}`);
   return category.replace("தமிழ்நாடு ", "Tamil Nadu ");
 }
 

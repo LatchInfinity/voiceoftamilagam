@@ -5,6 +5,7 @@ import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import {
   DEFAULT_LANGUAGE,
+  DEFAULT_INTERFACE_LANGUAGE,
   LANGUAGE_COOKIE,
   LANGUAGE_STORAGE_KEY,
   SUPPORTED_LANGUAGES,
@@ -121,11 +122,11 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
   const value = useMemo<LanguageContextValue>(() => ({
     language,
     setLanguage,
-    t: (key, params) => translate(language, key, params),
-    category: (categoryValue) => translateCategory(categoryValue, language),
-    date: (valueToFormat, options) => formatDateForLanguage(valueToFormat, language, options),
-    time: (valueToFormat, options) => formatTimeForLanguage(valueToFormat, language, options),
-    relativeTime: (valueToFormat, compact) => formatRelativeTime(valueToFormat, language, compact),
+    t: (key, params) => translate(DEFAULT_INTERFACE_LANGUAGE, key, params),
+    category: (categoryValue) => translateCategory(categoryValue, DEFAULT_INTERFACE_LANGUAGE),
+    date: (valueToFormat, options) => formatDateForLanguage(valueToFormat, DEFAULT_INTERFACE_LANGUAGE, options),
+    time: (valueToFormat, options) => formatTimeForLanguage(valueToFormat, DEFAULT_INTERFACE_LANGUAGE, options),
+    relativeTime: (valueToFormat, compact) => formatRelativeTime(valueToFormat, DEFAULT_INTERFACE_LANGUAGE, compact),
   }), [language, setLanguage]);
 
   return (

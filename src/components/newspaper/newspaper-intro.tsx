@@ -118,10 +118,11 @@ const pageTurnVariants = {
   }),
 };
 
-function readingTimeFor(text: string, language: "ta" | "en"): string {
+function readingTimeFor(text: string, _language: "ta" | "en"): string {
+  void _language;
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.ceil(words / 180));
-  return language === "ta" ? `${minutes} நிமிடம் வாசிப்பு` : `${minutes} min read`;
+  return `${minutes} min read`;
 }
 
 function truncateAtSentence(value: string, maxLength: number): string {

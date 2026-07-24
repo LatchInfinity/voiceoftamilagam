@@ -94,8 +94,9 @@ function toQueueItem(item: NewsItem): QueueItem {
   };
 }
 
-function categoryLabel(item: Pick<NewsItem, "category"> | QueueItem, language: "ta" | "en"): string {
-  return getCategoryDisplayText(item.category || "", language);
+function categoryLabel(item: Pick<NewsItem, "category"> | QueueItem, _language?: "ta" | "en"): string {
+  void _language;
+  return getCategoryDisplayText(item.category || "", "en");
 }
 
 function formatDuration(seconds: number): string {
@@ -126,8 +127,9 @@ function matchesTerms(item: NewsItem, terms: readonly string[]): boolean {
   return terms.some((term) => haystack.includes(term.toLowerCase()));
 }
 
-function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], language: "ta" | "en"): string {
-  return filter.label[language];
+function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], _language: "ta" | "en"): string {
+  void _language;
+  return filter.label.en;
 }
 
 function filterGradient(filter: MobileCategoryFilter, items: NewsItem[] = []) {
@@ -158,14 +160,9 @@ function filterTileStyle(filter: MobileCategoryFilter, items: NewsItem[]): CSSPr
   } as CSSProperties;
 }
 
-function greetingFor(language: "ta" | "en", username?: string): string {
+function greetingFor(_language: "ta" | "en", username?: string): string {
   const hour = new Date().getHours();
-  const name = username?.trim().split(/\s+/)[0] || (language === "ta" ? "நண்பரே" : "Reader");
-  if (language === "ta") {
-    if (hour < 12) return `காலை வணக்கம், ${name}`;
-    if (hour < 17) return `மதிய வணக்கம், ${name}`;
-    return `மாலை வணக்கம், ${name}`;
-  }
+  const name = username?.trim().split(/\s+/)[0] || "Reader";
   if (hour < 12) return `Good morning, ${name}`;
   if (hour < 17) return `Good afternoon, ${name}`;
   return `Good evening, ${name}`;
@@ -394,7 +391,7 @@ export default function MobileHome() {
           )}
 
           <MobileOrbitSection
-            title={language === "ta" ? "உங்களுக்கானவை" : "In Your Orbit"}
+            title="In Your Orbit"
             items={orbitItems}
             savedArticles={savedArticles}
             onPlay={playItem}
@@ -492,7 +489,7 @@ export default function MobileHome() {
 
       {nav === "profile" && (
         <main className="kural-mobile-main">
-          <MobilePageTitle eyebrow={language === "ta" ? "கேட்பவர்" : "Listener"} title={t("common.profile")} count={savedArticles.length} />
+          <MobilePageTitle eyebrow="Listener" title={t("common.profile")} count={savedArticles.length} />
           <section className="kural-mobile-profile-card">
             <div className="flex items-center gap-3">
               <button
@@ -756,7 +753,7 @@ function MobileLeadStory({
   onShare: (item: NewsItem) => void;
 }) {
   const { language, t, relativeTime } = useLanguage();
-  const queueLabel = language === "ta" ? "வரிசை" : "Queue";
+  const queueLabel = "Queue";
   return (
     <article className="kural-mobile-lead-card">
       <MobileGradientArt item={item} className="h-[132px]" badgeSize="large">
@@ -813,8 +810,8 @@ function MobileOrbitSection({
   onSave: (item: NewsItem) => void;
   onShare: (item: NewsItem) => void;
 }) {
-  const { language, t } = useLanguage();
-  const allLabel = language === "ta" ? "அனைத்தும்" : "all";
+  const { t } = useLanguage();
+  const allLabel = "all";
   if (items.length === 0) return null;
   return (
     <section className="space-y-2">

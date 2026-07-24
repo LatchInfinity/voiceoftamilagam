@@ -123,7 +123,7 @@ export default function LoginForm() {
         translate="no"
       >
         <Languages size={13} />
-        {language === "ta" ? "English" : "தமிழ்"}
+        {language === "ta" ? "English" : "Tamil"}
       </button>
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
