@@ -3,63 +3,77 @@ import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { AuthError, getRequestIp, createAuthSession, setAuthCookies } from "@/lib/auth/session";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
-import { hashOtp, MAX_OTP_ATTEMPTS } from "@/lib/auth/otp";
+import { type AuthOtpPurpose, hashOtp, MAX_OTP_ATTEMPTS } from "@/lib/auth/otp";
 import { timingSafeEqual } from "@/lib/auth/crypto";
 import {
   isLanguagePreference,
   isValidEmail,
-  isValidDateOfBirth,
-  isValidMobileNumber,
   isValidOtp,
-  normalizeDateOfBirth,
   normalizeEmail,
-  normalizeMobileNumber,
   normalizeName,
-  parseDateOfBirth,
 } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
 import { createDummyUser, isDummyAuthEnabled, setDummyAuthCookies } from "@/lib/auth/dummy-session";
+import { parseSignupFields } from "@/lib/auth/signup";
+import { hashPassword } from "@/lib/auth/password";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type VerifyOtpBody = {
+  email?: unknown;
+  otp?: unknown;
+  name?: unknown;
+  mobileNumber?: unknown;
+  dateOfBirth?: unknown;
+  password?: unknown;
+  confirmPassword?: unknown;
+  intent?: unknown;
+  purpose?: unknown;
+  preferredLanguage?: unknown;
+};
+
+function getPurpose(body: VerifyOtpBody): AuthOtpPurpose {
+  const value = body.purpose || body.intent;
+  if (value === "signup" || value === "SIGNUP") return "SIGNUP";
+  if (value === "password-reset" || value === "reset" || value === "PASSWORD_RESET") return "PASSWORD_RESET";
+  return "LOGIN";
+}
+
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
-    const body = await request.json().catch(() => ({})) as {
-      email?: unknown;
-      otp?: unknown;
-      name?: unknown;
-      mobileNumber?: unknown;
-      dateOfBirth?: unknown;
-      intent?: unknown;
-      preferredLanguage?: unknown;
-    };
+    const body = await request.json().catch(() => ({})) as VerifyOtpBody;
     const email = normalizeEmail(body.email);
     const otp = typeof body.otp === "string" ? body.otp.trim() : "";
     if (!isValidEmail(email) || !isValidOtp(otp)) {
       return NextResponse.json({ success: false, error: "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
     }
 
+    const purpose = getPurpose(body);
+    if (purpose === "PASSWORD_RESET") {
+      return NextResponse.json(
+        { success: false, error: "Use the password reset endpoint for password reset OTPs" },
+        { status: 400, headers: noStoreHeaders() },
+      );
+    }
+
     const preferredLanguage = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
-    const name = normalizeName(body.name, email);
-    const mobileNumber = normalizeMobileNumber(body.mobileNumber);
-    const dateOfBirth = normalizeDateOfBirth(body.dateOfBirth);
-    const dateOfBirthDate = dateOfBirth ? parseDateOfBirth(dateOfBirth) : null;
-    const intent = body.intent === "signup" ? "signup" : "signin";
-    if (intent === "signup" && !mobileNumber) {
-      return NextResponse.json({ success: false, error: "Mobile number is required" }, { status: 400, headers: noStoreHeaders() });
-    }
-    if (intent === "signup" && !isValidMobileNumber(mobileNumber)) {
-      return NextResponse.json({ success: false, error: "Invalid mobile number" }, { status: 400, headers: noStoreHeaders() });
-    }
-    if (intent === "signup" && dateOfBirth && !isValidDateOfBirth(dateOfBirth)) {
-      return NextResponse.json({ success: false, error: "Invalid date of birth" }, { status: 400, headers: noStoreHeaders() });
+    const signup = purpose === "SIGNUP" ? parseSignupFields(body) : { fields: null, error: "" };
+    if (purpose === "SIGNUP" && !signup.fields) {
+      return NextResponse.json({ success: false, error: signup.error }, { status: 400, headers: noStoreHeaders() });
     }
 
     if (!isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
-        const user = createDummyUser(email, name, preferredLanguage, Date.now(), mobileNumber, dateOfBirth);
+        const user = createDummyUser(
+          email,
+          signup.fields?.name || normalizeName(body.name, email),
+          preferredLanguage,
+          Date.now(),
+          signup.fields?.mobileNumber || "",
+          signup.fields?.dateOfBirth || "",
+        );
         const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
         setDummyAuthCookies(response, user, request);
         return response;
@@ -75,14 +89,14 @@ export async function POST(request: NextRequest) {
     const prisma = getPrisma();
     const existingUser = await prisma.user.findUnique({
       where: { email },
-      select: { id: true, blocked: true },
+      select: { id: true, blocked: true, emailVerified: true },
     });
 
-    if (!existingUser && !mobileNumber) {
-      return NextResponse.json({ success: false, error: "Mobile number is required" }, { status: 400, headers: noStoreHeaders() });
+    if (purpose === "SIGNUP" && existingUser?.emailVerified) {
+      return NextResponse.json({ success: false, error: "Email already registered" }, { status: 409, headers: noStoreHeaders() });
     }
-    if (!existingUser && !isValidMobileNumber(mobileNumber)) {
-      return NextResponse.json({ success: false, error: "Invalid mobile number" }, { status: 400, headers: noStoreHeaders() });
+    if (purpose === "LOGIN" && (!existingUser || !existingUser.emailVerified)) {
+      return NextResponse.json({ success: false, error: "No account found with this email" }, { status: 404, headers: noStoreHeaders() });
     }
     if (existingUser?.blocked) {
       return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
@@ -91,14 +105,20 @@ export async function POST(request: NextRequest) {
     const record = await prisma.emailOtp.findFirst({
       where: {
         email,
-        purpose: "LOGIN",
+        purpose,
         consumedAt: null,
       },
       orderBy: { createdAt: "desc" },
     });
 
-    if (!record || record.expiresAt <= new Date() || record.attempts >= MAX_OTP_ATTEMPTS) {
-      return NextResponse.json({ success: false, error: "Invalid or expired verification code" }, { status: 400, headers: noStoreHeaders() });
+    if (!record) {
+      return NextResponse.json({ success: false, error: "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
+    }
+    if (record.expiresAt <= new Date()) {
+      return NextResponse.json({ success: false, error: "OTP expired. Please request a new one." }, { status: 400, headers: noStoreHeaders() });
+    }
+    if (record.attempts >= MAX_OTP_ATTEMPTS) {
+      return NextResponse.json({ success: false, error: "Too many verification attempts. Please request a new OTP." }, { status: 429, headers: noStoreHeaders() });
     }
 
     if (!timingSafeEqual(record.otpHash, hashOtp(email, otp))) {
@@ -106,34 +126,56 @@ export async function POST(request: NextRequest) {
         where: { id: record.id },
         data: { attempts: { increment: 1 } },
       });
-      return NextResponse.json({ success: false, error: "Invalid or expired verification code" }, { status: 400, headers: noStoreHeaders() });
+      return NextResponse.json({ success: false, error: "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
     }
 
     const now = new Date();
+    const signupPasswordHash = signup.fields ? hashPassword(signup.fields.password) : "";
     const user = await prisma.$transaction(async (tx) => {
       const consumed = await tx.emailOtp.updateMany({
         where: { id: record.id, consumedAt: null, expiresAt: { gt: now } },
         data: { consumedAt: now },
       });
       if (consumed.count !== 1) {
-        throw new AuthError("Invalid or expired verification code", 400);
+        throw new AuthError("Invalid verification code", 400);
+      }
+
+      if (purpose === "SIGNUP" && signup.fields) {
+        return tx.user.upsert({
+          where: { email },
+          create: {
+            email,
+            name: signup.fields.name,
+            mobileNumber: signup.fields.mobileNumber,
+            dateOfBirth: signup.fields.dateOfBirthDate,
+            passwordHash: signupPasswordHash,
+            preferredLanguage: signup.fields.preferredLanguage,
+            emailVerified: true,
+            lastLogin: now,
+          },
+          update: {
+            name: signup.fields.name,
+            mobileNumber: signup.fields.mobileNumber,
+            dateOfBirth: signup.fields.dateOfBirthDate,
+            passwordHash: signupPasswordHash,
+            preferredLanguage: signup.fields.preferredLanguage,
+            emailVerified: true,
+            lastLogin: now,
+          },
+        });
       }
 
       return tx.user.upsert({
         where: { email },
         create: {
           email,
-          name,
-          mobileNumber,
-          dateOfBirth: dateOfBirthDate,
+          name: normalizeName(body.name, email),
           preferredLanguage,
           emailVerified: true,
           lastLogin: now,
         },
         update: {
           emailVerified: true,
-          ...(isValidMobileNumber(mobileNumber) ? { mobileNumber } : {}),
-          ...(dateOfBirthDate ? { dateOfBirth: dateOfBirthDate } : {}),
           preferredLanguage,
           lastLogin: now,
         },

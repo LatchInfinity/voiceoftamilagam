@@ -3,9 +3,17 @@ interface ResendResponse {
   message?: string;
 }
 
-export async function sendEmailOtp(email: string, otp: string): Promise<void> {
+export async function sendEmailOtp(email: string, otp: string, purpose: "signup" | "login" | "reset" = "login"): Promise<void> {
   const from = process.env.EMAIL_FROM || process.env.RESEND_FROM_EMAIL;
   const resendKey = process.env.RESEND_API_KEY;
+  const subject = purpose === "reset"
+    ? "Reset your Kural password"
+    : purpose === "signup"
+      ? "Verify your Kural email"
+      : "Your Kural login code";
+  const text = purpose === "reset"
+    ? `Your Kural password reset code is ${otp}. It expires in 5 minutes.`
+    : `Your Kural verification code is ${otp}. It expires in 5 minutes.`;
 
   if (resendKey && from) {
     const response = await fetch("https://api.resend.com/emails", {
@@ -17,8 +25,8 @@ export async function sendEmailOtp(email: string, otp: string): Promise<void> {
       body: JSON.stringify({
         from,
         to: email,
-        subject: "Your Kural login code",
-        text: `Your Kural verification code is ${otp}. It expires in 5 minutes.`,
+        subject,
+        text,
       }),
     });
 

@@ -1,14 +1,16 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Languages, Pause, Play, Radio, Share2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Pause, Play, Radio, Share2 } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText } from "@/lib/news-text";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
+import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -39,7 +41,7 @@ export default function AudioNewsStrip() {
   const addToast = useAppStore((s) => s.addToast);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const { language, setLanguage: setAppLanguage, t, category: translateCategory } = useLanguage();
+  const { language, t, category: translateCategory } = useLanguage();
   const currentTrack = useAudioStore((s) => s.currentTrack);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const toggle = useAudioStore((s) => s.toggle);
@@ -128,7 +130,6 @@ export default function AudioNewsStrip() {
           {recent.map((item, itemIndex) => {
             const isCurrent = currentTrack?.id === item.id;
             const isSaved = savedArticles.includes(item.id);
-            const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
             const gradient = getCategoryGradient(item.category);
             return (
               <div
@@ -166,16 +167,15 @@ export default function AudioNewsStrip() {
                       <Play size={14} fill="currentColor" />
                     )}
                   </button>
-                  {item.audioDuration && (
-                    <span className="absolute bottom-2 right-2 rounded bg-black/35 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                      {item.audioDuration}
-                    </span>
-                  )}
+                  <span className="absolute bottom-2 right-2 rounded bg-black/35 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                    {NEWS_NARRATION_DURATION_LABEL}
+                  </span>
                 </div>
                 <div className="p-3">
                   <h3 className="text-xs font-bold leading-snug text-foreground line-clamp-2 mb-1">
                     {getArticleHeadlineText(item, language)}
                   </h3>
+                  <NewsReactions articleId={item.id} compact className="mt-2" />
                   <div className="mt-2 flex items-center justify-between gap-2 border-t border-border-light pt-2">
                     {item.sourceUrl ? (
                       <a
@@ -194,20 +194,6 @@ export default function AudioNewsStrip() {
                     )}
 
                     <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const next = language === "ta" ? "en" : "ta";
-                          setAppLanguage(next);
-                          setAudioLanguage(next);
-                        }}
-                        className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                        aria-label={languageLabel}
-                        title={languageLabel}
-                      >
-                        <Languages size={12} />
-                      </button>
                       <button
                         type="button"
                         onClick={(e) => {

@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, Languages, Play, Share2 } from "lucide-react";
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, Play, Share2 } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText } from "@/lib/news-text";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { NEWS_PER_CATEGORY } from "@/lib/news-config";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { useLanguage } from "@/components/language-provider";
+import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -62,7 +64,7 @@ function CategoryStrip({
   const addToast = useAppStore((s) => s.addToast);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const { language, setLanguage, t, category: translateCategory, date } = useLanguage();
+  const { language, t, category: translateCategory, date } = useLanguage();
 
   const scroll = (dir: number) => {
     if (!scrollRef.current) return;
@@ -147,7 +149,6 @@ function CategoryStrip({
       >
         {articles.map((item) => {
           const isSaved = savedArticles.includes(item.id);
-          const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
           const gradient = getCategoryGradient(item.category);
           return (
             <div
@@ -167,7 +168,7 @@ function CategoryStrip({
                   {translateCategory(item.category)}
                 </span>
                 <span className="absolute right-2 top-2 rounded bg-black/35 px-1.5 py-0.5 text-[8px] font-bold text-white">
-                  {item.audioDuration || "4 min"}
+                  {NEWS_NARRATION_DURATION_LABEL}
                 </span>
                 <span
                   className="absolute bottom-2 left-2 rounded-full bg-white/65 px-2 py-1 text-[9px] font-bold backdrop-blur-sm"
@@ -190,6 +191,8 @@ function CategoryStrip({
                   </p>
                 </div>
 
+                <NewsReactions articleId={item.id} compact className="mt-2" />
+
                 <div className="mt-auto flex items-center justify-between gap-1 border-t border-border-light pt-2">
                   {item.sourceUrl ? (
                     <a
@@ -208,19 +211,6 @@ function CategoryStrip({
                       <ExternalLink size={12} />
                     </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const next = language === "ta" ? "en" : "ta";
-                      setLanguage(next);
-                      setAudioLanguage(next);
-                    }}
-                    className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                    aria-label={languageLabel}
-                    title={languageLabel}
-                  >
-                    <Languages size={12} />
-                  </button>
                   <button
                     type="button"
                     onClick={() => { void handleShare(item); }}

@@ -3,6 +3,11 @@ import { hmac } from "@/lib/auth/crypto";
 
 export const OTP_TTL_MS = 5 * 60 * 1000;
 export const MAX_OTP_ATTEMPTS = 5;
+export const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+export const MAX_OTP_REQUESTS_PER_WINDOW = 4;
+export const OTP_REQUEST_WINDOW_MS = 15 * 60 * 1000;
+
+export type AuthOtpPurpose = "LOGIN" | "SIGNUP" | "PASSWORD_RESET";
 
 function getOtpSecret(): string {
   const secret = process.env.OTP_SECRET || process.env.AUTH_SECRET || process.env.JWT_SECRET;

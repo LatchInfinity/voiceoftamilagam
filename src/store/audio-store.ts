@@ -3,8 +3,9 @@
 import { create } from "zustand";
 import type { AudioLang, AudioProvider, AudioTrack, QueueItem, VoiceGender } from "@/lib/audio-engine";
 import { queueToAudioTracks, toAudioTrack } from "@/lib/audio-engine";
+import { NEWS_NARRATION_DURATION_SECONDS } from "@/lib/audio-duration";
 
-export const NEWS_PREVIEW_DURATION_SECONDS = 60;
+export const NEWS_PREVIEW_DURATION_SECONDS = NEWS_NARRATION_DURATION_SECONDS;
 
 export interface AudioStoreState {
   currentTrack: AudioTrack | null;
@@ -85,7 +86,7 @@ const initialState: AudioStoreState = {
   currentIndex: 0,
   language: "ta",
   volume: 0.8,
-  speed: 1.25,
+  speed: 1,
   voice: "",
   voiceGender: "female",
   audioProvider: "none",

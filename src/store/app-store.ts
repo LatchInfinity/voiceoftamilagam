@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import type { NewspaperView, Comment, Toast, TimePeriod, ReactionType, NewsItem } from "@/types";
 import type { AudioLang, QueueItem, VoiceGender } from "@/lib/audio-engine";
 import { getArticleContentText, getArticleDisplayText } from "@/lib/news-text";
-import { useAudioStore } from "@/store/audio-store";
+import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { authJsonFetch } from "@/lib/client-auth";
@@ -389,6 +389,7 @@ export const useAppStore = create<AppState>()(
         const playQueue = queue.length > 1 ? queue : currentNewsQueueFor(item);
         const queueIndex = playQueue.findIndex((queued) => queued.id === item.id);
         audio.setPopupOpen(false);
+        audio.setPreviewMode(true, NEWS_PREVIEW_DURATION_SECONDS);
         audio.setTrack(item, {
           index: queueIndex >= 0 ? queueIndex : index,
           queue: playQueue,

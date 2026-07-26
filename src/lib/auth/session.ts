@@ -4,8 +4,8 @@ import type { PrismaClient, User, UserSession } from "@prisma/client";
 import { base64UrlJson, hmac, parseBase64UrlJson, randomToken, sha256, timingSafeEqual } from "@/lib/auth/crypto";
 import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 
-const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
-const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
+const SESSION_TTL_SECONDS = 60 * 60 * 24;
+const REMEMBER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 
 interface JwtPayload {
   sub: string;
@@ -76,10 +76,17 @@ export function getRequestIp(request: NextRequest): string {
   return forwarded.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
 }
 
-export function setAuthCookies(response: NextResponse, token: string, csrfToken: string, request?: NextRequest): void {
+export function setAuthCookies(
+  response: NextResponse,
+  token: string,
+  csrfToken: string,
+  request?: NextRequest,
+  options: { rememberMe?: boolean } = {},
+): void {
+  const maxAge = options.rememberMe ? REMEMBER_SESSION_TTL_SECONDS : SESSION_TTL_SECONDS;
   const cookieOptions = {
     path: "/",
-    maxAge: SESSION_TTL_SECONDS,
+    maxAge,
     sameSite: "lax" as const,
     secure: secureCookie(request),
   };
@@ -109,9 +116,11 @@ export async function createAuthSession(
   prisma: PrismaClient,
   user: Pick<User, "id" | "role">,
   request: NextRequest,
+  options: { rememberMe?: boolean } = {},
 ): Promise<{ token: string; csrfToken: string; expiresAt: Date }> {
   const now = Date.now();
-  const expiresAt = new Date(now + SESSION_TTL_MS);
+  const ttlMs = (options.rememberMe ? REMEMBER_SESSION_TTL_SECONDS : SESSION_TTL_SECONDS) * 1000;
+  const expiresAt = new Date(now + ttlMs);
   const sessionId = randomToken(18);
   const csrfToken = randomToken(24);
   const payload: JwtPayload = {

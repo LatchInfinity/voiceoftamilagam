@@ -15,6 +15,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.9.0",
     "@prisma/client": "^7.9.0",
+    "bcryptjs": "^3.0.3",
     "better-sqlite3": "^12.10.0",
     "framer-motion": "^12.40.0",
     "lucide-react": "^1.17.0",

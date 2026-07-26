@@ -14,8 +14,8 @@ export interface NewsTextInput {
 
 const TAMIL_RE = /[\u0B80-\u0BFF]/;
 const AUDIO_WORD_LIMITS = {
-  min: 60,
-  max: 90,
+  min: 120,
+  max: 155,
 };
 const AUDIO_ENDINGS: Record<NewsTextLanguage, string> = {
   ta: "கீழே உள்ள இணைப்பை கிளிக் செய்யவும்.",

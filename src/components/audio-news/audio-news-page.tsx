@@ -6,11 +6,11 @@ import {
   BookmarkCheck,
   Clock,
   ExternalLink,
-  Languages,
   Pause,
   Play,
   Share2,
 } from "lucide-react";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { getCategoryEmoji } from "@/lib/category-images";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
@@ -27,6 +27,7 @@ import { useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { useLanguage } from "@/components/language-provider";
+import NewsReactions from "@/components/news-reactions";
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -62,9 +63,8 @@ function newestFirst(items: NewsItem[]): NewsItem[] {
   });
 }
 
-function durationLabel(item: NewsItem): string {
-  if (item.audioDuration) return item.audioDuration;
-  return item.videoDuration ? `${item.videoDuration}:00` : "2:00";
+function durationLabel(): string {
+  return NEWS_NARRATION_DURATION_LABEL;
 }
 
 interface AudioNewsCardProps {
@@ -76,7 +76,6 @@ interface AudioNewsCardProps {
   onPlay: (item: NewsItem) => void;
   onSave: (item: NewsItem) => void;
   onShare: (item: NewsItem) => void;
-  onLanguageToggle: () => void;
 }
 
 function AudioNewsCard({
@@ -88,13 +87,11 @@ function AudioNewsCard({
   onPlay,
   onSave,
   onShare,
-  onLanguageToggle,
 }: AudioNewsCardProps) {
   const { t, category: translateCategory, date } = useLanguage();
   const gradient = getCategoryGradient(item.category);
   const headline = getArticleHeadlineText(item, language);
   const source = item.source || t("common.source");
-  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
   const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, language);
 
   return (
@@ -112,7 +109,7 @@ function AudioNewsCard({
           {categoryLabel}
         </span>
         <span className="absolute right-3 top-3 rounded bg-black/35 px-2 py-1 text-[9px] font-bold text-white">
-          {durationLabel(item)}
+          {durationLabel()}
         </span>
         <span className="absolute bottom-3 left-3 grid h-8 w-8 place-items-center rounded-full bg-white/70 text-sm shadow-sm backdrop-blur-sm">
           {getCategoryEmoji(item.category)}
@@ -132,6 +129,8 @@ function AudioNewsCard({
           </p>
         </div>
 
+        <NewsReactions articleId={item.id} compact className="mt-3" />
+
         <div className="mt-auto flex items-center gap-2 border-t border-border-light pt-3">
           {item.sourceUrl ? (
             <a
@@ -149,16 +148,6 @@ function AudioNewsCard({
               <ExternalLink size={13} />
             </span>
           )}
-
-          <button
-            type="button"
-            onClick={onLanguageToggle}
-            className="grid h-8 w-8 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-            aria-label={languageLabel}
-            title={languageLabel}
-          >
-            <Languages size={13} />
-          </button>
 
           <button
             type="button"
@@ -203,6 +192,7 @@ export default function AudioNewsPage() {
   const setTrack = useAudioStore((s) => s.setTrack);
   const toggle = useAudioStore((s) => s.toggle);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
+  const setPreviewMode = useAudioStore((s) => s.setPreviewMode);
   const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
   const savedArticles = useAppStore((s) => s.savedArticles);
   const saveArticle = useAppStore((s) => s.saveArticle);
@@ -210,7 +200,7 @@ export default function AudioNewsPage() {
   const addToast = useAppStore((s) => s.addToast);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const trackReading = useUserStore((s) => s.trackReading);
-  const { language, setLanguage: setAppLanguage, t, category: translateCategory } = useLanguage();
+  const { language, t, category: translateCategory } = useLanguage();
 
   useEffect(() => {
     setPopupOpen(false);
@@ -230,12 +220,6 @@ export default function AudioNewsPage() {
       .filter((section) => section.items.length > 0);
   }, [audioItems]);
 
-  const handleLanguageToggle = useCallback(() => {
-    const next = language === "ta" ? "en" : "ta";
-    setAppLanguage(next);
-    setAudioLanguage(next);
-  }, [language, setAppLanguage, setAudioLanguage]);
-
   const playArticle = useCallback((item: NewsItem) => {
     if (currentTrack?.articleId === item.id) {
       toggle();
@@ -245,6 +229,7 @@ export default function AudioNewsPage() {
     const index = Math.max(0, audioItems.findIndex((article) => article.id === item.id));
     trackReading(item.id);
     setAudioLanguage(language);
+    setPreviewMode(true);
     setPopupOpen(false);
     setTrack(toQueueItem(item), {
       index,
@@ -252,7 +237,7 @@ export default function AudioNewsPage() {
       language,
       openPopup: false,
     });
-  }, [audioItems, currentTrack?.articleId, language, setAudioLanguage, setPopupOpen, setTrack, toggle, trackReading]);
+  }, [audioItems, currentTrack?.articleId, language, setAudioLanguage, setPopupOpen, setPreviewMode, setTrack, toggle, trackReading]);
 
   const handleSave = useCallback((item: NewsItem) => {
     if (savedArticles.includes(item.id)) {
@@ -335,7 +320,6 @@ export default function AudioNewsPage() {
                       onPlay={playArticle}
                       onSave={handleSave}
                       onShare={(article) => { void handleShare(article); }}
-                      onLanguageToggle={handleLanguageToggle}
                     />
                   );
                 })}

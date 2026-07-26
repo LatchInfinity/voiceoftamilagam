@@ -3,21 +3,65 @@ import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { getRequestIp } from "@/lib/auth/session";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
-import { expiresAtFromNow, generateOtp, hashOtp } from "@/lib/auth/otp";
+import {
+  type AuthOtpPurpose,
+  expiresAtFromNow,
+  generateOtp,
+  hashOtp,
+  MAX_OTP_REQUESTS_PER_WINDOW,
+  OTP_REQUEST_WINDOW_MS,
+  OTP_RESEND_COOLDOWN_MS,
+  OTP_TTL_MS,
+} from "@/lib/auth/otp";
 import { sendEmailOtp } from "@/lib/auth/email";
-import { isValidEmail, normalizeEmail } from "@/lib/auth/validation";
+import { emailValidationError, normalizeEmail } from "@/lib/auth/validation";
 import { isDummyAuthEnabled } from "@/lib/auth/dummy-session";
+import { parseSignupFields } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+type RequestOtpBody = {
+  email?: unknown;
+  purpose?: unknown;
+  intent?: unknown;
+  name?: unknown;
+  mobileNumber?: unknown;
+  dateOfBirth?: unknown;
+  password?: unknown;
+  confirmPassword?: unknown;
+  preferredLanguage?: unknown;
+};
+
+function getPurpose(body: RequestOtpBody): AuthOtpPurpose {
+  const value = body.purpose || body.intent;
+  if (value === "signup" || value === "SIGNUP") return "SIGNUP";
+  if (value === "password-reset" || value === "reset" || value === "PASSWORD_RESET") return "PASSWORD_RESET";
+  return "LOGIN";
+}
+
+function emailPurpose(purpose: AuthOtpPurpose): "signup" | "login" | "reset" {
+  if (purpose === "SIGNUP") return "signup";
+  if (purpose === "PASSWORD_RESET") return "reset";
+  return "login";
+}
+
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
-    const body = await request.json().catch(() => ({})) as { email?: unknown };
+    const body = await request.json().catch(() => ({})) as RequestOtpBody;
+    const purpose = getPurpose(body);
     const email = normalizeEmail(body.email);
-    if (!isValidEmail(email)) {
-      return NextResponse.json({ success: false, error: "Invalid email address" }, { status: 400, headers: noStoreHeaders() });
+    const emailError = emailValidationError(email);
+    if (emailError) {
+      return NextResponse.json({ success: false, error: emailError }, { status: 400, headers: noStoreHeaders() });
+    }
+
+    if (purpose === "SIGNUP") {
+      const parsed = parseSignupFields(body);
+      if (!parsed.fields) {
+        return NextResponse.json({ success: false, error: parsed.error }, { status: 400, headers: noStoreHeaders() });
+      }
     }
 
     if (!isPrismaConfigured()) {
@@ -32,28 +76,95 @@ export async function POST(request: NextRequest) {
     }
 
     const ip = getRequestIp(request);
-    if (!checkRateLimit(`otp-ip:${ip}`, 10, 15 * 60 * 1000) || !checkRateLimit(`otp-email:${email}`, 4, 15 * 60 * 1000)) {
-      return NextResponse.json({ success: false, error: "Too many OTP requests. Please try again later." }, { status: 429, headers: noStoreHeaders() });
+    if (
+      !checkRateLimit(`otp-ip:${ip}`, 10, OTP_REQUEST_WINDOW_MS)
+      || !checkRateLimit(`otp-email:${purpose}:${email}`, MAX_OTP_REQUESTS_PER_WINDOW, OTP_REQUEST_WINDOW_MS)
+    ) {
+      return NextResponse.json(
+        { success: false, error: "Too many OTP requests. Please try again later.", retryAfterSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000) },
+        { status: 429, headers: noStoreHeaders() },
+      );
     }
 
     const prisma = getPrisma();
-    const existing = await prisma.user.findUnique({ where: { email }, select: { blocked: true } });
+    const existing = await prisma.user.findUnique({
+      where: { email },
+      select: { blocked: true, emailVerified: true, passwordHash: true },
+    });
+
+    if (purpose === "SIGNUP" && existing?.emailVerified) {
+      return NextResponse.json({ success: false, error: "Email already registered" }, { status: 409, headers: noStoreHeaders() });
+    }
+    if ((purpose === "LOGIN" || purpose === "PASSWORD_RESET") && (!existing || !existing.emailVerified || !existing.passwordHash)) {
+      return NextResponse.json({ success: false, error: "No account found with this email" }, { status: 404, headers: noStoreHeaders() });
+    }
     if (existing?.blocked) {
-      return NextResponse.json({ success: true }, { headers: noStoreHeaders() });
+      return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
+    }
+
+    const windowStart = new Date(Date.now() - OTP_REQUEST_WINDOW_MS);
+    const [recentCount, latestOtp] = await Promise.all([
+      prisma.emailOtp.count({
+        where: {
+          email,
+          purpose,
+          createdAt: { gte: windowStart },
+        },
+      }),
+      prisma.emailOtp.findFirst({
+        where: { email, purpose },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      }),
+    ]);
+
+    const latestAgeMs = latestOtp ? Date.now() - latestOtp.createdAt.getTime() : Number.POSITIVE_INFINITY;
+    if (latestAgeMs < OTP_RESEND_COOLDOWN_MS) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Please wait before requesting another OTP.",
+          retryAfterSeconds: Math.ceil((OTP_RESEND_COOLDOWN_MS - latestAgeMs) / 1000),
+        },
+        { status: 429, headers: noStoreHeaders() },
+      );
+    }
+    if (recentCount >= MAX_OTP_REQUESTS_PER_WINDOW) {
+      return NextResponse.json(
+        { success: false, error: "Too many OTP requests. Please try again later." },
+        { status: 429, headers: noStoreHeaders() },
+      );
     }
 
     const otp = generateOtp();
-    await prisma.emailOtp.create({
+    const record = await prisma.emailOtp.create({
       data: {
         email,
         otpHash: hashOtp(email, otp),
+        purpose,
         expiresAt: expiresAtFromNow(),
       },
     });
 
-    await sendEmailOtp(email, otp);
+    try {
+      await sendEmailOtp(email, otp, emailPurpose(purpose));
+    } catch (error) {
+      await prisma.emailOtp.updateMany({
+        where: { id: record.id, consumedAt: null },
+        data: { consumedAt: new Date() },
+      });
+      throw error;
+    }
 
-    return NextResponse.json({ success: true }, { headers: noStoreHeaders() });
+    return NextResponse.json(
+      {
+        success: true,
+        resendCooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
+        expiresInSeconds: Math.ceil(OTP_TTL_MS / 1000),
+        remainingResends: Math.max(0, MAX_OTP_REQUESTS_PER_WINDOW - recentCount - 1),
+      },
+      { headers: noStoreHeaders() },
+    );
   } catch (error: unknown) {
     return jsonError(error, "Unable to send OTP");
   }

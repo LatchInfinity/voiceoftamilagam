@@ -1,6 +1,6 @@
 "use client";
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Headphones, Heart, Languages, Newspaper, Pause, Play, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
 import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
@@ -99,8 +99,8 @@ const reactionColors: Record<ReactionType, string> = {
   helpful: "#64748b",
 };
 
-const newspaperReactionTypes = ["love", "trending", "celebrate", "helpful"] as const satisfies readonly ReactionType[];
-const mobileNewspaperReactionTypes = ["like", "love"] as const satisfies readonly ReactionType[];
+const newspaperReactionTypes = ["like", "love"] as const satisfies readonly ReactionType[];
+const mobileNewspaperReactionTypes = newspaperReactionTypes;
 
 const pageTurnVariants = {
   enter: (dir: number) => ({
@@ -192,6 +192,76 @@ function PaperTexture() {
   );
 }
 
+const KURAL_NEWSROOM_BACKGROUND_SRC = "/images/newspaper/kural-newsroom-background.png";
+
+function DecorativeNewspaperBackdrop({ mood }: { mood: "desk" | "landing" | "mobile" }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (reduceMotion || typeof window === "undefined" || !window.matchMedia("(pointer: fine)").matches) return;
+
+    let frame = 0;
+    const handlePointerMove = (event: PointerEvent) => {
+      if (frame) window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(() => {
+        const node = containerRef.current;
+        if (!node) return;
+        const x = (event.clientX / window.innerWidth - 0.5) * 10;
+        const y = (event.clientY / window.innerHeight - 0.5) * 7;
+        const image = node.querySelector<HTMLElement>("[data-newsroom-bg]");
+        if (image) image.style.transform = `translate3d(${x}px, ${y}px, 0) scale(1.035)`;
+      });
+    };
+
+    window.addEventListener("pointermove", handlePointerMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", handlePointerMove);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, [reduceMotion]);
+
+  const imageOpacity = mood === "mobile" ? 0.78 : mood === "landing" ? 0.96 : 0.9;
+  const edgeShade = mood === "mobile" ? 0.34 : 0.18;
+
+  return (
+    <div
+      ref={containerRef}
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
+    >
+      <img
+        data-newsroom-bg
+        src={KURAL_NEWSROOM_BACKGROUND_SRC}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        className="absolute inset-0 h-full w-full select-none object-cover object-center"
+        style={{
+          opacity: imageOpacity,
+          filter: "saturate(1.03) contrast(1.03)",
+          transform: "translate3d(0,0,0) scale(1.035)",
+          willChange: reduceMotion ? "auto" : "transform",
+        }}
+      />
+      <div
+        className="absolute inset-0"
+        style={{
+          background: `radial-gradient(ellipse at 50% 47%, transparent 0%, transparent 44%, rgba(13,8,5,${edgeShade}) 100%)`,
+        }}
+      />
+      <div
+        className="absolute inset-0"
+        style={{
+          background: "radial-gradient(ellipse at 50% 32%, rgba(255,217,156,0.14) 0%, rgba(255,217,156,0.045) 28%, transparent 56%)",
+        }}
+      />
+    </div>
+  );
+}
+
 const PageCard = memo(function PageCard({
   article,
   isActive,
@@ -221,7 +291,7 @@ const PageCard = memo(function PageCard({
   isAudioLoading?: boolean;
   isAudioPlaying?: boolean;
 }) {
-  const articleReactions = useAppStore(s => s.articleReactions);
+  const getReactionCounts = useAppStore(s => s.getReactionCounts);
   const getUserReaction = useAppStore(s => s.getUserReaction);
   const savedArticles = useAppStore(s => s.savedArticles);
   const saveArticle = useAppStore(s => s.saveArticle);
@@ -230,10 +300,10 @@ const PageCard = memo(function PageCard({
   const username = useUserStore(s => s.currentUser?.username || "anonymous");
   const updateDailyTask = useUserStore(s => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore(s => s.setLanguage);
-  const { language, setLanguage, t, category: translateCategory, date, time } = useLanguage();
+  const { language, t, category: translateCategory, date, time } = useLanguage();
 
-  const counts = articleReactions[article.id] || {};
-  const totalReactions = Object.keys(counts).length;
+  const counts = getReactionCounts(article.id);
+  const totalReactions = newspaperReactionTypes.reduce((total, reaction) => total + (counts[reaction] || 0), 0);
   const activeReaction = getUserReaction(article.id, username);
   const isSaved = savedArticles.includes(article.id);
   const headline = getArticleHeadlineText(article, language);
@@ -242,7 +312,6 @@ const PageCard = memo(function PageCard({
   const [articleExpanded, setArticleExpanded] = useState(false);
   const visibleArticle = articleExpanded ? fullArticle : truncateAtSentence(fullArticle, 920);
   const hasMoreArticle = fullArticle.length > visibleArticle.length;
-  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
   const listenLabel = isAudioActive && isAudioLoading ? t("common.loading") : isAudioActive && isAudioPlaying ? t("common.playing") : t("common.listen");
 
   const handleShare = async () => {
@@ -420,20 +489,6 @@ const PageCard = memo(function PageCard({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => {
-                      const next = language === "ta" ? "en" : "ta";
-                      setLanguage(next);
-                      setAudioLanguage(next);
-                    }}
-                    className="grid h-9 w-9 place-items-center rounded-sm"
-                    style={{ color: "#7d746a", background: "#f7f2ea" }}
-                    title={languageLabel}
-                    aria-label={languageLabel}
-                  >
-                    <Languages size={15} />
-                  </button>
-                  <button
-                    type="button"
                     onClick={() => { void handleShare(); }}
                     className="grid h-9 w-9 place-items-center rounded-sm"
                     style={{ color: "#7d746a", background: "#f7f2ea" }}
@@ -556,11 +611,18 @@ const PageCard = memo(function PageCard({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-0.5">
               {newspaperReactionTypes.map(r => (
-                <button key={r} onClick={() => handleReaction(article.id, r)}
-                  className="flex items-center gap-1 px-1 py-0.5 rounded-sm transition-colors cursor-pointer"
+                <button
+                  key={r}
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleReaction(article.id, r);
+                  }}
+                  className="grid h-6 w-6 place-items-center rounded-full border transition-colors cursor-pointer"
                   style={{
-                    color: activeReaction === r ? reactionColors[r] : "#aaa",
-                    background: activeReaction === r ? `${reactionColors[r]}10` : "transparent",
+                    color: activeReaction === r ? reactionColors[r] : "#8b8277",
+                    background: activeReaction === r ? `${reactionColors[r]}12` : "#fffdf8",
+                    borderColor: activeReaction === r ? `${reactionColors[r]}45` : "#ece4d8",
                   }}
                   title={t(`newspaper.reactions.${r}`)}
                   aria-label={t(`newspaper.reactions.${r}`)}
@@ -573,20 +635,6 @@ const PageCard = memo(function PageCard({
               )}
             </div>
             <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  const next = language === "ta" ? "en" : "ta";
-                  setLanguage(next);
-                  setAudioLanguage(next);
-                }}
-                className="grid h-5 w-5 place-items-center rounded-sm transition-colors cursor-pointer"
-                style={{ color: "#999" }}
-                title={languageLabel}
-                aria-label={languageLabel}
-              >
-                <Languages size={9} />
-              </button>
               <button
                 type="button"
                 onClick={() => { void handleShare(); }}
@@ -631,7 +679,7 @@ export function MobileNewspaperView() {
   const setPreviewMode = useAudioStore(s => s.setPreviewMode);
   const setAudioTrack = useAudioStore(s => s.setTrack);
   const setAudioPopupOpen = useAudioStore(s => s.setPopupOpen);
-  const { t } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
   const currentUser = useUserStore(s => s.currentUser);
   const edition = getCurrentEdition();
   const newsData = useMemo(() => resolveNewspaperArticles(liveArticles), [liveArticles]);
@@ -710,6 +758,13 @@ export function MobileNewspaperView() {
     setActiveNav("newspaper-view");
     setNewspaperAudioMode(true);
   }, [audioArticleId, audioIsPlaying, newsData, playAudio, setActiveNav, setAudioLanguage, setAudioPopupOpen, setAudioTrack, setNewspaperAudioMode, setPreviewMode]);
+
+  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
+  const toggleNewspaperLanguage = useCallback(() => {
+    const next = language === "ta" ? "en" : "ta";
+    setLanguage(next);
+    setAudioLanguage(next);
+  }, [language, setAudioLanguage, setLanguage]);
 
   const handleReactionFn = useCallback((articleId: string, reaction: ReactionType) => {
     const active = getUserReaction(articleId, username);
@@ -828,6 +883,28 @@ export function MobileNewspaperView() {
       onTouchCancel={handleTouchEnd}
     >
       <div className="pointer-events-none absolute inset-0 z-0" style={{ background: `radial-gradient(ellipse at 50% 0%, ${edition.accent}12 0%, transparent 58%)` }} />
+      <DecorativeNewspaperBackdrop mood="mobile" />
+
+      <button
+        type="button"
+        onClick={(event) => {
+          event.stopPropagation();
+          toggleNewspaperLanguage();
+        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onTouchStart={(event) => event.stopPropagation()}
+        className="fixed left-4 z-[5] inline-flex h-10 items-center gap-2 rounded-full bg-white/90 px-3 text-[11px] font-black text-[#5f574f] shadow-lg backdrop-blur"
+        style={{
+          bottom: audioArticleId && !audioIsPopupOpen
+            ? "calc(4.85rem + env(safe-area-inset-bottom))"
+            : "calc(0.85rem + env(safe-area-inset-bottom))",
+        }}
+        aria-label={languageLabel}
+        title={languageLabel}
+      >
+        <Languages size={14} />
+        {language === "ta" ? "தமிழ்" : "English"}
+      </button>
 
       <div
         className="relative z-[1] flex h-full will-change-transform"
@@ -1250,7 +1327,7 @@ export default function NewspaperView() {
   const setReaction = useAppStore(s => s.setReaction);
   const removeReaction = useAppStore(s => s.removeReaction);
   const getUserReaction = useAppStore(s => s.getUserReaction);
-  const { language, t, date } = useLanguage();
+  const { language, setLanguage, t, date } = useLanguage();
   const setActiveNav = useAppStore(s => s.setActiveNav);
 
   const currentUser = useUserStore(s => s.currentUser);
@@ -1399,6 +1476,13 @@ export default function NewspaperView() {
 
   const canPrev = isNewspaperAudioMode ? engineCurrentIndex > 0 : manualSpreadIndex > 0;
   const canNext = isNewspaperAudioMode ? engineCurrentIndex < newsData.length - 1 : manualSpreadIndex < totalSpreads - 1;
+  const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
+
+  const toggleNewspaperLanguage = useCallback(() => {
+    const next = language === "ta" ? "en" : "ta";
+    setLanguage(next);
+    setAudioLanguage(next);
+  }, [language, setAudioLanguage, setLanguage]);
 
   const newspaperBg = {
     background: `
@@ -1451,6 +1535,7 @@ export default function NewspaperView() {
           />
         )}
       </div>
+      <DecorativeNewspaperBackdrop mood={showDesk ? "desk" : "landing"} />
 
       {isClosed && cinematicPhase === "folded" && (
         <div className="z-10 flex-1 flex flex-col">
@@ -1669,6 +1754,16 @@ export default function NewspaperView() {
             <div className="flex items-center gap-1.5 px-2.5 py-1 text-white text-[8px] font-semibold rounded-sm" style={{ background: edition.accent }}>
               {edition.labelTa}
             </div>
+            <button
+              type="button"
+              onClick={toggleNewspaperLanguage}
+              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-white/85 px-2.5 py-1 text-[8px] font-bold text-foreground-secondary shadow-sm transition-colors hover:text-foreground"
+              aria-label={languageLabel}
+              title={languageLabel}
+            >
+              <Languages size={11} />
+              {language === "ta" ? "தமிழ்" : "English"}
+            </button>
           </div>
         </div>
       )}

@@ -3,12 +3,12 @@ import { AuthError } from "@/lib/auth/session";
 
 export function jsonError(error: unknown, fallback = "Request failed"): NextResponse {
   if (error instanceof AuthError) {
-    return NextResponse.json({ success: false, error: error.message }, { status: error.status });
+    return NextResponse.json({ success: false, error: error.message }, { status: error.status, headers: noStoreHeaders() });
   }
   const message = process.env.NODE_ENV === "production"
     ? fallback
     : error instanceof Error ? error.message : fallback;
-  return NextResponse.json({ success: false, error: message }, { status: 500 });
+  return NextResponse.json({ success: false, error: message }, { status: 500, headers: noStoreHeaders() });
 }
 
 export function requireSameOrigin(request: NextRequest): void {

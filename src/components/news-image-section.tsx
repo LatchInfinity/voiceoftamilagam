@@ -8,7 +8,7 @@ import {
 import { getCategoryEmoji } from "@/lib/category-images";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { resolveNewsAnimationScene, type NewsAnimationScene } from "@/lib/news-animation";
-import { VIDEO_DURATION_SECONDS } from "@/lib/news-config";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
 
 const BAR_HEIGHTS = [0.3, 0.7, 0.2, 0.9, 0.4];
@@ -237,7 +237,6 @@ export default function NewsImageSection({
   headline = "",
   summary = "",
   source = "",
-  videoDuration = VIDEO_DURATION_SECONDS,
   animationScene,
   isCurrentlyPlaying,
   onPlay,
@@ -263,7 +262,6 @@ export default function NewsImageSection({
       minute: "2-digit",
     });
   }, [date, publishedAt]);
-  const normalizedVideoDuration = Math.max(1, Math.min(10, videoDuration || VIDEO_DURATION_SECONDS));
 
   if (variant === "compact") {
     return (
@@ -315,7 +313,7 @@ export default function NewsImageSection({
         {translateCategory(category)}
       </div>
       <div className="absolute right-3 top-3 rounded bg-black/35 px-2 py-1 text-[9px] font-bold text-white">
-        {normalizedVideoDuration} min
+        {NEWS_NARRATION_DURATION_LABEL}
       </div>
       <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
       <div className="absolute bottom-3 left-3 flex items-center gap-2 rounded-full bg-white/65 px-2.5 py-1.5 text-[10px] font-bold backdrop-blur-sm" style={{ color: gradient.ink }}>

@@ -174,8 +174,8 @@ const TTS_NARRATION_PROMPT = `நீங்கள் தொழில்முற�
 
 கட்டாய விதிகள்:
 - முழு கட்டுரையை வாசிக்க வேண்டாம்.
-- 60 முதல் 90 தமிழ் சொற்கள் மட்டும் இருக்க வேண்டும்.
-- 30 முதல் 45 விநாடி பேச்சு நீளத்திற்கு ஏற்றதாக இருக்க வேண்டும்.
+- 120 முதல் 155 தமிழ் சொற்கள் மட்டும் இருக்க வேண்டும்.
+- சுமார் 1 நிமிட பேச்சு நீளத்திற்கு ஏற்றதாக இருக்க வேண்டும்.
 - என்ன நடந்தது, எங்கு நடந்தது, யார் தொடர்புடையவர், ஏன் முக்கியம் என்பதைக் கூற வேண்டும்.
 - முக்கிய நிகழ்வு, இடம், முக்கிய தகவல்கள், விளைவு அல்லது தாக்கம் மட்டும் இருக்க வேண்டும்.
 - நீண்ட பின்னணி வரலாறு வேண்டாம்.
@@ -356,7 +356,7 @@ function removeRepeatedSentences(value: string): string {
 
 function boundedNarration(value: string, fallback = ""): string {
   const deduped = removeRepeatedSentences(normalizeNarration(value));
-  const source = wordCount(deduped) < 60 && fallback ? `${deduped} ${fallback}` : deduped;
+  const source = wordCount(deduped) < 120 && fallback ? `${deduped} ${fallback}` : deduped;
   return buildAudioBulletinFromText(source || fallback, "ta");
 }
 

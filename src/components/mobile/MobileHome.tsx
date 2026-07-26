@@ -770,7 +770,20 @@ function MobileLeadStory({
           {getArticleDisplayText(item, language)}
         </p>
         <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[8px] font-black text-[var(--mobile-muted)]">
-          <span>{item.source || t("common.news")}</span>
+          {item.sourceUrl ? (
+            <a
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-[var(--mobile-red)]"
+              aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
+            >
+              <span>{item.source || t("common.news")}</span>
+              <ExternalLink size={9} />
+            </a>
+          ) : (
+            <span>{item.source || t("common.news")}</span>
+          )}
           <span>{relativeTime(item.publishedAt, true)}</span>
           <span>{audioDuration()} {t("common.audio")}</span>
         </div>

@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bookmark, Share2, BookmarkCheck, Clock, ExternalLink, Play, Languages } from "lucide-react";
+import { Bookmark, Share2, BookmarkCheck, Clock, ExternalLink, Play } from "lucide-react";
 import NewsImageSection from "@/components/news-image-section";
+import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 import { useAppStore } from "@/store/app-store";
@@ -36,7 +37,6 @@ export default function NewsCard({
   index,
   language = "ta",
   renderLanguage,
-  onLanguageChange,
   animatedThumbnail = true,
 }: {
   item: NewsItem;
@@ -59,7 +59,7 @@ export default function NewsCard({
   const addToast = useAppStore((s) => s.addToast);
   const trackReading = useUserStore((s) => s.trackReading);
   const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
-  const { language: appLanguage, setLanguage: setAppLanguage, t, category: translateCategory, relativeTime } = useLanguage();
+  const { language: appLanguage, t, category: translateCategory, relativeTime } = useLanguage();
 
   const isCurrentlyPlaying = audioArticleId === item.id && (audioIsPlaying || Boolean(audioCurrentTrack));
   const isSaved = savedArticles.includes(item.id);
@@ -206,17 +206,8 @@ export default function NewsCard({
     }
   }, [item.sourceUrl, displayHeadline, displaySummary, updateDailyTask, addToast, t]);
 
-  const handleLanguageToggle = useCallback((e: React.MouseEvent) => {
-    e.stopPropagation();
-    const next = effectiveLanguage === "ta" ? "en" : "ta";
-    onLanguageChange?.(next);
-    setAppLanguage(next);
-    setAudioLanguage(next);
-  }, [effectiveLanguage, onLanguageChange, setAppLanguage, setAudioLanguage]);
-
   const ago = useMemo(() => relativeTime(item.publishedAt, true), [item.publishedAt, relativeTime]);
   const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, textLanguage);
-  const languageLabel = effectiveLanguage === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
 
   return (
     <article className="kural-news-card group overflow-hidden rounded-lg border border-border bg-surface transition-all duration-200 ease-out">
@@ -230,7 +221,6 @@ export default function NewsCard({
           videoThumbnail={item.videoThumbnail || item.aiImageUrl || item.imageUrl}
           imageUrl={item.imageUrl}
           aiImageUrl={item.aiImageUrl || ""}
-          videoDuration={item.videoDuration || 5}
           animationScene={animationScene}
           isCurrentlyPlaying={isCurrentlyPlaying}
           onPlay={handlePlay}
@@ -277,6 +267,8 @@ export default function NewsCard({
           {displaySummary}
         </p>
 
+        <NewsReactions articleId={item.id} compact />
+
         <div className="notranslate pt-3 border-t border-border-light" translate="no">
           <div className="min-w-0">
             <div className="text-[10px] uppercase tracking-[0.16em] text-foreground-secondary/40">{t("common.source")}</div>
@@ -298,14 +290,6 @@ export default function NewsCard({
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-1.5">
-            <button
-              onClick={handleLanguageToggle}
-              aria-label={languageLabel}
-              title={languageLabel}
-              className="grid h-9 w-9 place-items-center rounded-full border border-border text-foreground-secondary/70 hover:text-accent hover:border-accent/20 hover:bg-accent/10 transition-colors cursor-pointer"
-            >
-              <Languages size={12} />
-            </button>
             <button
               onClick={handlePlay}
               aria-label={t("common.listen")}

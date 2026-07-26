@@ -13,7 +13,7 @@ interface GlobalAudioProviderProps {
 const MEDIA_ERR_ABORTED = 1;
 const AUDIO_PROBE_TIMEOUT_MS = 10000;
 const AUDIO_READY_TIMEOUT_MS = 30000;
-const TTS_GENERATION_SPEED = 1.25;
+const TTS_GENERATION_SPEED = 1;
 
 interface TtsReadyResponse {
   status?: string;

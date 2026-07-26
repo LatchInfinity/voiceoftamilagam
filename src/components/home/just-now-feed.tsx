@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState, useEffect } from "react";
-import { Play } from "lucide-react";
+import { ExternalLink, Play } from "lucide-react";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getArticleHeadlineText, getArticleDisplayText, getCategoryDisplayText, getArticleContentText } from "@/lib/news-text";
 import { useLanguage } from "@/components/language-provider";
+import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -96,10 +97,24 @@ export default function JustNowFeed() {
                   <h3 className="text-xs font-semibold leading-snug text-foreground group-hover:text-red-600 transition-colors line-clamp-2">
                     {getArticleHeadlineText(item, language)}
                   </h3>
+                  <NewsReactions articleId={item.id} compact className="mt-1.5" />
                   <div className="flex items-center gap-2 mt-1.5">
-                    <span className="text-[9px] text-foreground-secondary/40 truncate">
-                      {item.source}
-                    </span>
+                    {item.sourceUrl ? (
+                      <a
+                        href={item.sourceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-w-0 items-center gap-1 text-[9px] text-foreground-secondary/40 transition-colors hover:text-accent"
+                        aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
+                      >
+                        <span className="truncate">{item.source}</span>
+                        <ExternalLink size={9} className="shrink-0" />
+                      </a>
+                    ) : (
+                      <span className="text-[9px] text-foreground-secondary/40 truncate">
+                        {item.source}
+                      </span>
+                    )}
                     <button
                       onClick={() => handleListen(item)}
                       className="ml-auto shrink-0 p-1 rounded text-foreground-secondary/40 hover:text-accent hover:bg-accent/10 transition-colors"

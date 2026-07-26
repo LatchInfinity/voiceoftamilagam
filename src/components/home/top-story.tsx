@@ -7,8 +7,10 @@ import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getArticleHeadlineText, getArticleDisplayText, getCategoryDisplayText, getArticleContentText } from "@/lib/news-text";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
+import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -51,7 +53,6 @@ export default function TopStory() {
 
   if (!top) return null;
 
-  const duration = top.audioDuration;
   const gradient = getCategoryGradient(top.category);
 
   return (
@@ -104,6 +105,8 @@ export default function TopStory() {
               {getArticleDisplayText(top, language)}
             </p>
 
+            <NewsReactions articleId={top.id} compact className="pt-1" />
+
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
               <button
                 onClick={handleListen}
@@ -112,19 +115,21 @@ export default function TopStory() {
                 <Play size={14} fill="currentColor" />
                 {t("common.listenNow")}
               </button>
-              <button
-                onClick={handleListen}
-                className="inline-flex items-center gap-2 rounded-sm border border-border px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-foreground-secondary hover:text-foreground hover:border-foreground/30 transition-colors"
-              >
-                <ExternalLink size={14} />
-                {t("common.openArticle")}
-              </button>
-              {duration && (
-                <span className="flex items-center gap-1.5 text-[10px] text-foreground-secondary/50">
-                  <Volume2 size={12} />
-                  {duration}
-                </span>
+              {top.sourceUrl && (
+                <a
+                  href={top.sourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-sm border border-border px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-foreground-secondary hover:text-foreground hover:border-foreground/30 transition-colors"
+                >
+                  <ExternalLink size={14} />
+                  {t("common.openArticle")}
+                </a>
               )}
+              <span className="flex items-center gap-1.5 text-[10px] text-foreground-secondary/50">
+                <Volume2 size={12} />
+                {NEWS_NARRATION_DURATION_LABEL}
+              </span>
             </div>
           </div>
         </motion.div>

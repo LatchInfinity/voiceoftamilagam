@@ -3,7 +3,8 @@ import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { authenticateRequest } from "@/lib/auth/session";
 import { authenticateDummyRequest, isDummyAuthEnabled } from "@/lib/auth/dummy-session";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
-import { hashPassword, isValidPassword, verifyPassword } from "@/lib/auth/password";
+import { hashPassword, verifyPassword } from "@/lib/auth/password";
+import { passwordValidationError } from "@/lib/auth/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,9 +19,10 @@ export async function PATCH(request: NextRequest) {
     const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
     const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
 
-    if (!isValidPassword(newPassword)) {
+    const passwordError = passwordValidationError(newPassword);
+    if (passwordError) {
       return NextResponse.json(
-        { success: false, error: "Password must be at least 8 characters" },
+        { success: false, error: passwordError },
         { status: 400, headers: noStoreHeaders() },
       );
     }

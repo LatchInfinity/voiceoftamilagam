@@ -38,6 +38,19 @@ interface AuthResponse {
   message?: string;
   dummy?: boolean;
   user?: PublicUser | null;
+  resendCooldownSeconds?: number;
+  expiresInSeconds?: number;
+  remainingResends?: number;
+}
+
+interface RequestOtpInput {
+  email: string;
+  purpose?: "LOGIN" | "SIGNUP" | "PASSWORD_RESET" | "signup" | "password-reset" | "reset";
+  name?: string;
+  mobileNumber?: string;
+  dateOfBirth?: string;
+  password?: string;
+  confirmPassword?: string;
 }
 
 function createDefaultStreak(): StreakData {
@@ -107,12 +120,29 @@ interface UserState {
   isAuthenticated: boolean;
   sessionChecked: boolean;
 
-  requestOtp: (email: string) => Promise<{ success: boolean; error?: string; message?: string; dummy?: boolean }>;
-  verifyOtp: (email: string, otp: string, name?: string, mobileNumber?: string, dateOfBirth?: string) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
+  requestOtp: (input: string | RequestOtpInput) => Promise<{
+    success: boolean;
+    error?: string;
+    message?: string;
+    dummy?: boolean;
+    resendCooldownSeconds?: number;
+    expiresInSeconds?: number;
+    remainingResends?: number;
+  }>;
+  verifyOtp: (
+    email: string,
+    otp: string,
+    name?: string,
+    mobileNumber?: string,
+    dateOfBirth?: string,
+    password?: string,
+    confirmPassword?: string,
+  ) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
   hydrateSession: () => Promise<UserProfile | null>;
 
   register: (data: { username: string; email: string; password: string; profileImage?: string }) => { success: boolean; error?: string };
-  login: (email: string, password: string) => { success: boolean; error?: string };
+  login: (email: string, password: string, rememberMe?: boolean) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
+  resetPassword: (email: string, otp: string, password: string, confirmPassword: string) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
   logout: () => void;
   getCurrentUser: () => UserProfile | null;
 
@@ -137,19 +167,27 @@ export const useUserStore = create<UserState>()((set, get) => ({
   isAuthenticated: false,
   sessionChecked: false,
 
-  requestOtp: async (email) => {
+  requestOtp: async (input) => {
     try {
+      const payload = typeof input === "string" ? { email: input } : input;
       const response = await authJsonFetch<AuthResponse>("/api/auth/request-otp", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ ...payload, preferredLanguage: getStoredLanguage() }),
       });
-      return { success: true, message: response.message, dummy: response.dummy };
+      return {
+        success: true,
+        message: response.message,
+        dummy: response.dummy,
+        resendCooldownSeconds: response.resendCooldownSeconds,
+        expiresInSeconds: response.expiresInSeconds,
+        remainingResends: response.remainingResends,
+      };
     } catch (error: unknown) {
       return { success: false, error: error instanceof Error ? error.message : "Login failed" };
     }
   },
 
-  verifyOtp: async (email, otp, name, mobileNumber, dateOfBirth) => {
+  verifyOtp: async (email, otp, name, mobileNumber, dateOfBirth, password, confirmPassword) => {
     try {
       const response = await authJsonFetch<AuthResponse>("/api/auth/verify-otp", {
         method: "POST",
@@ -159,6 +197,8 @@ export const useUserStore = create<UserState>()((set, get) => ({
           name,
           mobileNumber,
           dateOfBirth,
+          password,
+          confirmPassword,
           intent: name ? "signup" : "signin",
           preferredLanguage: getStoredLanguage(),
         }),
@@ -193,7 +233,33 @@ export const useUserStore = create<UserState>()((set, get) => ({
   },
 
   register: () => ({ success: false, error: "Password login has been removed" }),
-  login: () => ({ success: false, error: "Password login has been removed" }),
+
+  login: async (email, password, rememberMe = false) => {
+    try {
+      const response = await authJsonFetch<AuthResponse>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password, rememberMe, preferredLanguage: getStoredLanguage() }),
+      });
+      if (!response.user) return { success: false, error: "Login failed" };
+      const user = normalizeUser(response.user);
+      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true });
+      return { success: true, dummy: response.dummy };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : "Login failed" };
+    }
+  },
+
+  resetPassword: async (email, otp, password, confirmPassword) => {
+    try {
+      const response = await authJsonFetch<AuthResponse>("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ email, otp, password, confirmPassword }),
+      });
+      return { success: true, dummy: response.dummy };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : "Failed to reset password" };
+    }
+  },
 
   logout: () => {
     set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });

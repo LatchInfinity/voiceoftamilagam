@@ -1,10 +1,10 @@
 
 > kural@0.1.0 dev
-> next dev --webpack --hostname 127.0.0.1 --port 3000
+> next dev --webpack
 
 ▲ Next.js 16.2.11 (webpack)
-- Local:         http://127.0.0.1:3000
-- Network:       http://127.0.0.1:3000
+- Local:         http://localhost:3001
+- Network:       http://10.118.194.38:3001
 - Environments: .env.local
-✓ Ready in 1801ms
-○ Compiling /instrumentation ...
+✓ Ready in 1838ms
+[?25h
