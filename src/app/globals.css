@@ -1628,8 +1628,7 @@ body {
     50% { transform: scaleY(1); opacity: 1; }
   }
 }
-<<<<<<< HEAD
-=======
+
 
 /* ===== KURAL PREMIUM LOADING EXPERIENCE ===== */
 .kural-loading-screen {
@@ -3463,4 +3462,4 @@ body {
     display: none !important;
   }
 }
->>>>>>> 2111592 (Fixed Loading screen)
+
