@@ -9,12 +9,15 @@ import {
   isLanguagePreference,
   isValidEmail,
   isValidOtp,
+  mobileNumberToAuthEmail,
+  mobileNumberValidationError,
   normalizeEmail,
+  normalizeMobileNumber,
   normalizeName,
 } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
 import { createDummyUser, isDummyAuthEnabled, setDummyAuthCookies } from "@/lib/auth/dummy-session";
-import { parseSignupFields } from "@/lib/auth/signup";
+import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 import { hashPassword } from "@/lib/auth/password";
 
 export const runtime = "nodejs";
@@ -40,17 +43,120 @@ function getPurpose(body: VerifyOtpBody): AuthOtpPurpose {
   return "LOGIN";
 }
 
+function isMobileOtpRequest(body: VerifyOtpBody): boolean {
+  return typeof body.mobileNumber === "string" || !body.email;
+}
+
+async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpose: AuthOtpPurpose, otp: string) {
+  const mobileNumber = normalizeMobileNumber(body.mobileNumber);
+  const mobileError = mobileNumberValidationError(mobileNumber);
+  if (mobileError || !isValidOtp(otp)) {
+    return NextResponse.json({ success: false, error: mobileError || "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
+  }
+
+  if (purpose === "PASSWORD_RESET") {
+    return NextResponse.json(
+      { success: false, error: "Password reset is not available for mobile OTP." },
+      { status: 400, headers: noStoreHeaders() },
+    );
+  }
+
+  const preferredLanguage = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
+  const signup = purpose === "SIGNUP" ? parseMobileSignupFields(body) : { fields: null, error: "" };
+  if (purpose === "SIGNUP" && !signup.fields) {
+    return NextResponse.json({ success: false, error: signup.error }, { status: 400, headers: noStoreHeaders() });
+  }
+
+  const authEmail = mobileNumberToAuthEmail(mobileNumber);
+  if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled()) {
+      const user = createDummyUser(
+        authEmail,
+        signup.fields?.name || "Kural Reader",
+        signup.fields?.preferredLanguage || preferredLanguage,
+        Date.now(),
+        mobileNumber,
+      );
+      const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
+      setDummyAuthCookies(response, user, request);
+      return response;
+    }
+    return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
+  }
+
+  const ip = getRequestIp(request);
+  if (!checkRateLimit(`mobile-otp-verify-ip:${ip}`, 20, 15 * 60 * 1000) || !checkRateLimit(`mobile-otp-verify:${mobileNumber}`, 8, 15 * 60 * 1000)) {
+    return NextResponse.json({ success: false, error: "Too many verification attempts. Please try again later." }, { status: 429, headers: noStoreHeaders() });
+  }
+
+  const prisma = getPrisma();
+  const existingUser = await prisma.user.findFirst({
+    where: { OR: [{ mobileNumber }, { email: authEmail }] },
+  });
+
+  if (purpose === "SIGNUP" && existingUser?.emailVerified) {
+    return NextResponse.json({ success: false, error: "Mobile number already registered" }, { status: 409, headers: noStoreHeaders() });
+  }
+  if (purpose === "LOGIN" && (!existingUser || !existingUser.emailVerified)) {
+    return NextResponse.json({ success: false, error: "No account found with this mobile number" }, { status: 404, headers: noStoreHeaders() });
+  }
+  if (existingUser?.blocked) {
+    return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
+  }
+
+  const now = new Date();
+  const user = await prisma.$transaction(async (tx) => {
+    if (purpose === "SIGNUP" && signup.fields) {
+      const data = {
+        email: authEmail,
+        name: signup.fields.name,
+        mobileNumber,
+        preferredLanguage: signup.fields.preferredLanguage,
+        emailVerified: true,
+        lastLogin: now,
+      };
+
+      if (existingUser) {
+        return tx.user.update({
+          where: { id: existingUser.id },
+          data,
+        });
+      }
+
+      return tx.user.create({ data });
+    }
+
+    if (!existingUser) throw new AuthError("No account found with this mobile number", 404);
+    return tx.user.update({
+      where: { id: existingUser.id },
+      data: {
+        preferredLanguage,
+        lastLogin: now,
+      },
+    });
+  });
+
+  const session = await createAuthSession(prisma, user, request);
+  const response = NextResponse.json({ success: true, dummy: true, user: toPublicUser(user) }, { headers: noStoreHeaders() });
+  setAuthCookies(response, session.token, session.csrfToken, request);
+  return response;
+}
+
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
     const body = await request.json().catch(() => ({})) as VerifyOtpBody;
-    const email = normalizeEmail(body.email);
     const otp = typeof body.otp === "string" ? body.otp.trim() : "";
+    const purpose = getPurpose(body);
+    if (isMobileOtpRequest(body)) {
+      return verifyMobileOtp(request, body, purpose, otp);
+    }
+
+    const email = normalizeEmail(body.email);
     if (!isValidEmail(email) || !isValidOtp(otp)) {
       return NextResponse.json({ success: false, error: "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
     }
 
-    const purpose = getPurpose(body);
     if (purpose === "PASSWORD_RESET") {
       return NextResponse.json(
         { success: false, error: "Use the password reset endpoint for password reset OTPs" },

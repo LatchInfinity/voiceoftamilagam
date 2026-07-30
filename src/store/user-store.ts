@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { DailyTask, RewardData, StreakData, UserProfile } from "@/types";
 import { authJsonFetch } from "@/lib/client-auth";
 import { getStoredLanguage, isLanguageCode, type LanguageCode } from "@/lib/i18n";
+import { isInternalMobileAuthEmail } from "@/lib/auth/validation";
 
 const TASK_POOLS: DailyTask[][] = [
   [
@@ -44,10 +45,10 @@ interface AuthResponse {
 }
 
 interface RequestOtpInput {
-  email: string;
+  email?: string;
+  mobileNumber?: string;
   purpose?: "LOGIN" | "SIGNUP" | "PASSWORD_RESET" | "signup" | "password-reset" | "reset";
   name?: string;
-  mobileNumber?: string;
   dateOfBirth?: string;
   password?: string;
   confirmPassword?: string;
@@ -98,10 +99,11 @@ function updateStreak(lastDate: string | null, currentStreak: number, bestStreak
 
 function normalizeUser(user: PublicUser): UserProfile {
   const language = isLanguageCode(user.language) ? user.language : getStoredLanguage();
+  const visibleEmail = isInternalMobileAuthEmail(user.email || "") ? "" : user.email;
   return {
     id: user.id,
-    username: user.username || user.name || user.email.split("@")[0] || "Reader",
-    email: user.email,
+    username: user.username || user.name || visibleEmail.split("@")[0] || user.mobileNumber || "Reader",
+    email: visibleEmail,
     mobileNumber: user.mobileNumber || "",
     dateOfBirth: user.dateOfBirth || "",
     hasPassword: Boolean(user.hasPassword),
@@ -130,13 +132,9 @@ interface UserState {
     remainingResends?: number;
   }>;
   verifyOtp: (
-    email: string,
+    mobileNumber: string,
     otp: string,
     name?: string,
-    mobileNumber?: string,
-    dateOfBirth?: string,
-    password?: string,
-    confirmPassword?: string,
   ) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
   hydrateSession: () => Promise<UserProfile | null>;
 
@@ -169,7 +167,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
 
   requestOtp: async (input) => {
     try {
-      const payload = typeof input === "string" ? { email: input } : input;
+      const payload = typeof input === "string" ? { mobileNumber: input } : input;
       const response = await authJsonFetch<AuthResponse>("/api/auth/request-otp", {
         method: "POST",
         body: JSON.stringify({ ...payload, preferredLanguage: getStoredLanguage() }),
@@ -187,18 +185,14 @@ export const useUserStore = create<UserState>()((set, get) => ({
     }
   },
 
-  verifyOtp: async (email, otp, name, mobileNumber, dateOfBirth, password, confirmPassword) => {
+  verifyOtp: async (mobileNumber, otp, name) => {
     try {
       const response = await authJsonFetch<AuthResponse>("/api/auth/verify-otp", {
         method: "POST",
         body: JSON.stringify({
-          email,
+          mobileNumber,
           otp,
           name,
-          mobileNumber,
-          dateOfBirth,
-          password,
-          confirmPassword,
           intent: name ? "signup" : "signin",
           preferredLanguage: getStoredLanguage(),
         }),

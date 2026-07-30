@@ -509,10 +509,9 @@ export default function MobileHome() {
               </button>
               <div className="min-w-0">
                 <h2 className="truncate text-lg font-black text-[var(--mobile-ink)]">{currentUser?.username || "Kural listener"}</h2>
-                <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">{currentUser?.email || t("mobile.profileFallback")}</p>
-                {currentUser?.mobileNumber && (
-                  <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">{currentUser.mobileNumber}</p>
-                )}
+                <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">
+                  {currentUser?.mobileNumber || currentUser?.email || t("mobile.profileFallback")}
+                </p>
               </div>
             </div>
             <div className="mt-4 grid grid-cols-1 gap-2">
@@ -524,14 +523,16 @@ export default function MobileHome() {
                 <Camera size={14} />
                 <span>{t("profile.picture")}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => setProfilePanel((panel) => panel === "password" ? null : "password")}
-                className="kural-mobile-account-action"
-              >
-                <Lock size={14} />
-                <span>{t("profile.changePassword")}</span>
-              </button>
+              {currentUser?.hasPassword && (
+                <button
+                  type="button"
+                  onClick={() => setProfilePanel((panel) => panel === "password" ? null : "password")}
+                  className="kural-mobile-account-action"
+                >
+                  <Lock size={14} />
+                  <span>{t("profile.changePassword")}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveNav("saved")}
@@ -939,14 +940,14 @@ function MobileOrbitCard({
 }) {
   const { language, t, relativeTime } = useLanguage();
   return (
-    <article className={`kural-mobile-orbit-card ${compact ? "is-compact" : ""}`}>
+    <article className={`kural-mobile-orbit-card items-stretch ${compact ? "is-compact" : ""}`}>
       <button
         type="button"
         onClick={() => onPlay(item, queue, index)}
-        className="block h-full w-[42%] shrink-0 text-left"
+        className="grid w-[42%] shrink-0 self-stretch text-left"
         aria-label={`${t("common.play")} ${getArticleHeadlineText(item, language)}`}
       >
-        <MobileGradientArt item={item} className="h-full min-h-[106px]" />
+        <MobileGradientArt item={item} className="h-full min-h-[106px] w-full" />
       </button>
       <div className="flex min-w-0 flex-1 flex-col p-2.5">
         <p className="truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]">

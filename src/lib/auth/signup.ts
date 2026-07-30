@@ -23,6 +23,37 @@ export interface SignupFields {
   preferredLanguage: LanguageCode;
 }
 
+export interface MobileSignupFields {
+  name: string;
+  mobileNumber: string;
+  preferredLanguage: LanguageCode;
+}
+
+export function parseMobileSignupFields(body: {
+  name?: unknown;
+  mobileNumber?: unknown;
+  preferredLanguage?: unknown;
+}): { fields: MobileSignupFields | null; error: string } {
+  const name = normalizeFullName(body.name);
+  const mobileNumber = normalizeMobileNumber(body.mobileNumber);
+  const preferredLanguage = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
+
+  const nameError = fullNameValidationError(name);
+  if (nameError) return { fields: null, error: nameError };
+
+  const mobileError = mobileNumberValidationError(mobileNumber);
+  if (mobileError) return { fields: null, error: mobileError };
+
+  return {
+    fields: {
+      name,
+      mobileNumber,
+      preferredLanguage,
+    },
+    error: "",
+  };
+}
+
 export function parseSignupFields(body: {
   name?: unknown;
   email?: unknown;

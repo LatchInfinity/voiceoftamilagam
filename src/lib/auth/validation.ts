@@ -9,6 +9,7 @@ const OTP_RE = /^\d{6}$/;
 const DATE_OF_BIRTH_RE = /^\d{4}-\d{2}-\d{2}$/;
 const PASSWORD_MAX_LENGTH = 200;
 const MINIMUM_AGE = 13;
+const MOBILE_AUTH_EMAIL_DOMAIN = "mobile.kural.local";
 
 export function normalizeEmail(email: unknown): string {
   return typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -54,6 +55,14 @@ export function mobileNumberValidationError(mobileNumber: string): string {
   if (mobileNumber.length !== 10) return "Mobile number must contain exactly 10 digits.";
   if (!/^[6-9]/.test(mobileNumber)) return "Mobile number must start with 6, 7, 8, or 9";
   return "";
+}
+
+export function mobileNumberToAuthEmail(mobileNumber: string): string {
+  return `${mobileNumber}@${MOBILE_AUTH_EMAIL_DOMAIN}`;
+}
+
+export function isInternalMobileAuthEmail(email: string): boolean {
+  return email.toLowerCase().endsWith(`@${MOBILE_AUTH_EMAIL_DOMAIN}`);
 }
 
 export function normalizeDateOfBirth(value: unknown): string {

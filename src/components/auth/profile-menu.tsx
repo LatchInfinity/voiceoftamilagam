@@ -27,6 +27,7 @@ export default function ProfileMenu() {
 
   const avatar = currentUser.profileImage || currentUser.username[0].toUpperCase();
   const isImage = currentUser.profileImage.length > 0;
+  const contactLabel = currentUser.mobileNumber || currentUser.email;
 
   return (
     <div className="notranslate relative" ref={ref} translate="no">
@@ -50,7 +51,7 @@ export default function ProfileMenu() {
         <div className="absolute right-0 top-full mt-1 w-56 bg-surface border border-border rounded-sm shadow-lg z-[300]">
           <div className="px-3 py-2.5 border-b border-border">
             <p className="text-xs font-semibold text-foreground truncate">{currentUser.username}</p>
-            <p className="text-[10px] text-foreground-secondary/50 truncate">{currentUser.email}</p>
+            {contactLabel && <p className="text-[10px] text-foreground-secondary/50 truncate">{contactLabel}</p>}
           </div>
 
           <div className="py-1">

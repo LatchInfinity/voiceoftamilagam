@@ -54,6 +54,7 @@ function ProfileSection({
 
   const avatar = currentUser.profileImage || currentUser.username[0].toUpperCase();
   const isImage = currentUser.profileImage.length > 0;
+  const contactLabel = currentUser.mobileNumber || currentUser.email;
 
   return (
     <div className="bg-surface border border-border rounded-sm">
@@ -75,20 +76,19 @@ function ProfileSection({
         </div>
         <div className="text-center">
           <p className="text-sm font-bold text-foreground">{currentUser.username}</p>
-          <p className="text-xs text-foreground-secondary/60 mt-0.5">{currentUser.email}</p>
-          {currentUser.mobileNumber && (
-            <p className="text-xs text-foreground-secondary/60 mt-0.5">{currentUser.mobileNumber}</p>
-          )}
+          {contactLabel && <p className="text-xs text-foreground-secondary/60 mt-0.5">{contactLabel}</p>}
         </div>
         <div className="flex w-full max-w-xs flex-col gap-2">
-          <button
-            type="button"
-            onClick={() => setShowPasswordModal(true)}
-            className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
-          >
-            <Lock size={13} />
-            {t("profile.changePassword")}
-          </button>
+          {currentUser.hasPassword && (
+            <button
+              type="button"
+              onClick={() => setShowPasswordModal(true)}
+              className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
+            >
+              <Lock size={13} />
+              {t("profile.changePassword")}
+            </button>
+          )}
           <button
             onClick={() => { logout(); }}
             className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"

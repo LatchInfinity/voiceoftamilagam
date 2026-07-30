@@ -84,11 +84,11 @@ const NewspaperThumbnail = memo(function NewspaperThumbnail({
 });
 
 const reactionIcons: Record<ReactionType, React.ReactNode> = {
-  like: <ThumbsUp size={11} />,
-  love: <Heart size={11} />,
-  trending: <TrendingUp size={11} />,
-  celebrate: <Star size={11} />,
-  helpful: <ThumbsUp size={11} />,
+  like: <ThumbsUp size={14} />,
+  love: <Heart size={14} />,
+  trending: <TrendingUp size={14} />,
+  celebrate: <Star size={14} />,
+  helpful: <ThumbsUp size={14} />,
 };
 
 const reactionColors: Record<ReactionType, string> = {
@@ -276,6 +276,7 @@ const PageCard = memo(function PageCard({
   isAudioActive = false,
   isAudioLoading = false,
   isAudioPlaying = false,
+  companionArticles = [],
 }: {
   article: NewsItem;
   isActive: boolean;
@@ -290,6 +291,7 @@ const PageCard = memo(function PageCard({
   isAudioActive?: boolean;
   isAudioLoading?: boolean;
   isAudioPlaying?: boolean;
+  companionArticles?: NewsItem[];
 }) {
   const getReactionCounts = useAppStore(s => s.getReactionCounts);
   const getUserReaction = useAppStore(s => s.getUserReaction);
@@ -521,7 +523,7 @@ const PageCard = memo(function PageCard({
     <div
       className="relative overflow-hidden rounded-[1px] flex flex-col"
       style={{
-        flex: 1, height: "72vh", maxHeight: "860px",
+        flex: 1, height: "min(82vh, 840px)",
         background: "#ffffff",
         transition: "box-shadow 0.35s ease, border-color 0.35s ease",
         boxShadow: isActive
@@ -534,9 +536,9 @@ const PageCard = memo(function PageCard({
       }}
     >
       <PaperTexture />
-      <div className="absolute inset-0 flex flex-col p-4" style={{ zIndex: 1, fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
-        <div className="flex items-center gap-1.5 mb-2 flex-shrink-0">
-          <span className="px-1.5 py-0.5 text-[7px] font-semibold text-white rounded-sm" style={{ background: edition.accent }}>
+      <div className="absolute inset-0 flex flex-col p-5" style={{ zIndex: 1, fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+        <div className="flex items-center gap-2 mb-3 flex-shrink-0">
+          <span className="px-2 py-1 text-[9px] font-bold text-white rounded-sm" style={{ background: edition.accent }}>
             {translateCategory(article.category)}
           </span>
           {isActive && (
@@ -557,59 +559,102 @@ const PageCard = memo(function PageCard({
                   />
                 ))}
               </div>
-              <span className="text-[6px] font-bold tracking-[0.3px]" style={{ color: edition.accent }}>{t("common.nowPlaying")}</span>
+              <span className="text-[9px] font-bold tracking-[0.3px]" style={{ color: edition.accent }}>{t("common.nowPlaying")}</span>
             </div>
           )}
         </div>
 
-        <h3 className="text-[11px] font-bold leading-snug mb-2 line-clamp-2 flex-shrink-0" style={{ color: "#1a1a1a" }}>
+        <h3 className="text-[19px] font-black leading-snug mb-3 line-clamp-2 flex-shrink-0" style={{ color: "#1a1a1a" }}>
           {headline}
         </h3>
 
-        <div className="relative w-full mb-2 overflow-hidden rounded-sm flex-shrink-0">
-          <NewspaperThumbnail article={article} isActive={isActive} />
+        <div className="relative w-full mb-3 overflow-hidden rounded-sm flex-shrink-0">
+          <NewspaperThumbnail article={article} isActive={isActive} aspectRatio="16/8" />
         </div>
 
-        <div className="flex-1 overflow-y-auto min-h-0 scrollbar-thin">
-          <p className="text-[8px] leading-relaxed" style={{ color: "#555" }}>
-            {summary}
-          </p>
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <div className="flex h-full flex-col gap-3">
+            <p className="text-[13px] leading-relaxed line-clamp-4" style={{ color: "#46413b" }}>
+              {summary}
+            </p>
+
+            {companionArticles.length > 0 && (
+              <div className="grid min-h-0 flex-1 grid-cols-2 auto-rows-fr gap-2 overflow-hidden">
+                {companionArticles.slice(0, 2).map((item) => {
+                  const itemGradient = getCategoryGradient(item.category);
+                  const itemHeadline = getArticleHeadlineText(item, language);
+                  return (
+                    <button
+                      key={`${article.id}-brief-${item.id}`}
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        setAudioLanguage(language);
+                        handlePlay(item, language);
+                      }}
+                      className="group flex h-full min-h-[118px] gap-2 overflow-hidden rounded-sm border p-2 text-left transition-colors hover:bg-[#fff7e8]"
+                      style={{ borderColor: "#eadfcd", background: "#fffdf8" }}
+                    >
+                      <div
+                        className="h-full w-[86px] shrink-0 overflow-hidden rounded-sm"
+                        style={{ background: itemGradient.background }}
+                      >
+                        <div className="h-full w-full kural-thumb-grid opacity-80" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className="inline-flex rounded-sm px-1.5 py-0.5 text-[8px] font-black uppercase text-white" style={{ background: itemGradient.badge }}>
+                          {translateCategory(item.category)}
+                        </span>
+                        <p className="mt-1 line-clamp-3 text-[11px] font-bold leading-snug" style={{ color: "#2b2722" }}>
+                          {itemHeadline}
+                        </p>
+                        <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold" style={{ color: edition.accent }}>
+                          <Volume2 size={11} />
+                          {t("newspaper.listenLabel")}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
 
-        <div className="pt-1.5 pb-0.5 flex-shrink-0" style={{ borderTop: "1px solid #e8e8e8" }}>
-          <div className="flex items-center justify-between mb-1">
+        <div className="pt-3 pb-1 flex-shrink-0" style={{ borderTop: "1px solid #e8e8e8" }}>
+          <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-2">
               {article.sourceUrl ? (
                 <a
                   href={article.sourceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-0.5 text-[7px] font-medium"
+                  className="inline-flex items-center gap-1 text-[10px] font-semibold"
                   style={{ color: "#888" }}
                   title={t("common.originalSource")}
                 >
                   <span>{article.source}</span>
-                  <ExternalLink size={7} />
+                  <ExternalLink size={11} />
                 </a>
               ) : (
-                <span className="text-[7px] font-medium" style={{ color: "#888" }}>{article.source}</span>
+                <span className="text-[10px] font-semibold" style={{ color: "#888" }}>{article.source}</span>
               )}
-              <span className="text-[6px]" style={{ color: "#aaa" }}>{date(article.publishedAt, { day: "numeric", month: "short" })}</span>
+              <span className="text-[9px] font-medium" style={{ color: "#aaa" }}>{date(article.publishedAt, { day: "numeric", month: "short" })}</span>
             </div>
             {!isActive && (
               <button onClick={() => {
                 setAudioLanguage(language);
                 handlePlay(article, language);
               }}
-                className="flex items-center gap-1 px-1.5 py-0.5 text-[7px] font-semibold text-white rounded-sm cursor-pointer"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white rounded-sm cursor-pointer shadow-sm"
                 style={{ background: edition.accent }}>
-                <Volume2 size={8} /> {t("newspaper.listenLabel")}
+                <Volume2 size={14} /> {t("newspaper.listenLabel")}
               </button>
             )}
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1">
               {newspaperReactionTypes.map(r => (
                 <button
                   key={r}
@@ -618,7 +663,7 @@ const PageCard = memo(function PageCard({
                     event.stopPropagation();
                     handleReaction(article.id, r);
                   }}
-                  className="grid h-6 w-6 place-items-center rounded-full border transition-colors cursor-pointer"
+                  className="grid h-8 w-8 place-items-center rounded-full border transition-colors cursor-pointer"
                   style={{
                     color: activeReaction === r ? reactionColors[r] : "#8b8277",
                     background: activeReaction === r ? `${reactionColors[r]}12` : "#fffdf8",
@@ -631,29 +676,29 @@ const PageCard = memo(function PageCard({
                 </button>
               ))}
               {totalReactions > 0 && (
-                <span className="text-[7px] font-medium ml-0.5" style={{ color: "#999" }}>{totalReactions}</span>
+                <span className="text-[10px] font-semibold ml-0.5" style={{ color: "#999" }}>{totalReactions}</span>
               )}
             </div>
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => { void handleShare(); }}
-                className="grid h-5 w-5 place-items-center rounded-sm transition-colors cursor-pointer"
+                className="grid h-8 w-8 place-items-center rounded-sm transition-colors cursor-pointer"
                 style={{ color: "#999" }}
                 title={t("common.share")}
                 aria-label={t("common.share")}
               >
-                <Share2 size={9} />
+                <Share2 size={14} />
               </button>
               <button
                 type="button"
                 onClick={handleSave}
-                className="grid h-5 w-5 place-items-center rounded-sm transition-colors cursor-pointer"
+                className="grid h-8 w-8 place-items-center rounded-sm transition-colors cursor-pointer"
                 style={{ color: isSaved ? edition.accent : "#999" }}
                 title={isSaved ? t("common.saved") : t("common.save")}
                 aria-label={isSaved ? t("common.saved") : t("common.save")}
               >
-                {isSaved ? <BookmarkCheck size={9} style={{ fill: edition.accent }} /> : <Bookmark size={9} />}
+                {isSaved ? <BookmarkCheck size={14} style={{ fill: edition.accent }} /> : <Bookmark size={14} />}
               </button>
             </div>
           </div>
@@ -1030,7 +1075,7 @@ function MobileNewspaperAudioBar() {
 const NewspaperSpread = memo(function NewspaperSpread({
   spreadIndex, turnDir, leftArticle, rightArticle,
   isLeftActive, isRightActive, edition,
-  handlePlay, handleReactionFn,
+  handlePlay, handleReactionFn, newsData,
 }: {
   spreadIndex: number;
   turnDir: 1 | -1;
@@ -1041,8 +1086,19 @@ const NewspaperSpread = memo(function NewspaperSpread({
   edition: ReturnType<typeof getCurrentEdition>;
   handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
   handleReactionFn: (articleId: string, reaction: ReactionType) => void;
+  newsData: NewsItem[];
 }) {
   if (!leftArticle) return null;
+
+  const visibleArticleIds = new Set([leftArticle.id, rightArticle?.id].filter((id): id is string => Boolean(id)));
+  const relatedArticlesFor = (startIndex: number): NewsItem[] => {
+    return [...newsData.slice(startIndex), ...newsData.slice(0, startIndex)]
+      .filter((item) => !visibleArticleIds.has(item.id))
+      .slice(0, 4);
+  };
+
+  const leftCompanionArticles = relatedArticlesFor(spreadIndex * 2 + 2);
+  const rightCompanionArticles = rightArticle ? relatedArticlesFor(spreadIndex * 2 + 4) : [];
 
   return (
     <AnimatePresence mode="wait" custom={turnDir}>
@@ -1057,7 +1113,7 @@ const NewspaperSpread = memo(function NewspaperSpread({
         className="flex items-start justify-center gap-0"
         style={{
           width: "88vw",
-          maxWidth: "1100px",
+          maxWidth: "1500px",
           perspective: "1200px",
           transformStyle: "preserve-3d",
           backfaceVisibility: "hidden",
@@ -1071,6 +1127,7 @@ const NewspaperSpread = memo(function NewspaperSpread({
             edition={edition}
             handlePlay={handlePlay}
             handleReaction={handleReactionFn}
+            companionArticles={leftCompanionArticles}
           />
         </div>
 
@@ -1088,10 +1145,11 @@ const NewspaperSpread = memo(function NewspaperSpread({
               edition={edition}
               handlePlay={handlePlay}
               handleReaction={handleReactionFn}
+              companionArticles={rightCompanionArticles}
             />
           ) : (
             <div className="relative overflow-hidden rounded-[1px] flex items-center justify-center"
-              style={{ flex: 1, height: "72vh", maxHeight: "860px", background: "#f5f5f0" }}
+              style={{ flex: 1, height: "min(82vh, 840px)", background: "#f5f5f0" }}
             >
               <PaperTexture />
               <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— End of Edition —</span>
@@ -1701,9 +1759,10 @@ export default function NewspaperView() {
               rightArticle={rightArticle}
               isLeftActive={isLeftActive}
               isRightActive={isRightActive}
-                edition={edition}
+              edition={edition}
               handlePlay={handlePlay}
               handleReactionFn={handleReactionFn}
+              newsData={newsData}
             />
           </motion.div>
 
@@ -1712,10 +1771,10 @@ export default function NewspaperView() {
           <div className="z-30 flex items-center gap-6 mt-5">
             <motion.button onClick={() => turnPage(-1)} disabled={!canPrev || isTurning}
               className="relative flex items-center justify-center rounded-full cursor-pointer disabled:opacity-15 bg-white/80 border border-border"
-              style={{ width: "60px", height: "60px" }}
+              style={{ width: "68px", height: "68px" }}
               whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}>
               <motion.div whileHover={{ x: -3 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}>
-                <ChevronLeft size={22} style={{ color: edition.accent }} />
+                <ChevronLeft size={28} style={{ color: edition.accent }} />
               </motion.div>
             </motion.button>
 
@@ -1736,32 +1795,32 @@ export default function NewspaperView() {
 
             <motion.button onClick={() => turnPage(1)} disabled={!canNext || isTurning}
               className="relative flex items-center justify-center rounded-full cursor-pointer disabled:opacity-15 bg-white/80 border border-border"
-              style={{ width: "60px", height: "60px" }}
+              style={{ width: "68px", height: "68px" }}
               whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}>
               <motion.div whileHover={{ x: 3 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}>
-                <ChevronRight size={22} style={{ color: edition.accent }} />
+                <ChevronRight size={28} style={{ color: edition.accent }} />
               </motion.div>
             </motion.button>
           </div>
 
           <motion.button onClick={handleClose}
-            className="fixed top-6 right-6 z-50 w-9 h-9 rounded-full bg-white/80 border border-border flex items-center justify-center cursor-pointer hover:bg-surface-highlight transition-colors shadow-md"
+            className="fixed top-6 right-6 z-50 w-11 h-11 rounded-full bg-white/80 border border-border flex items-center justify-center cursor-pointer hover:bg-surface-highlight transition-colors shadow-md"
             whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-            <X size={12} className="text-foreground-secondary" />
+            <X size={18} className="text-foreground-secondary" />
           </motion.button>
 
           <div className="z-10 absolute top-5 left-5 flex items-center gap-2">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 text-white text-[8px] font-semibold rounded-sm" style={{ background: edition.accent }}>
+            <div className="flex items-center gap-1.5 px-3 py-1.5 text-white text-[10px] font-bold rounded-sm" style={{ background: edition.accent }}>
               {edition.labelTa}
             </div>
             <button
               type="button"
               onClick={toggleNewspaperLanguage}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-white/85 px-2.5 py-1 text-[8px] font-bold text-foreground-secondary shadow-sm transition-colors hover:text-foreground"
+              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-white/85 px-3 py-1.5 text-[10px] font-bold text-foreground-secondary shadow-sm transition-colors hover:text-foreground"
               aria-label={languageLabel}
               title={languageLabel}
             >
-              <Languages size={11} />
+              <Languages size={14} />
               {language === "ta" ? "தமிழ்" : "English"}
             </button>
           </div>

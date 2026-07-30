@@ -85,6 +85,8 @@ const KNOWN_MESSAGE_TO_KEY: Record<string, string> = {
   "Please verify your email before logging in.": "auth.emailNotVerified",
   "Email already registered": "auth.emailAlreadyRegistered",
   "No account found with this email": "auth.noAccount",
+  "Mobile number already registered": "auth.mobileAlreadyRegistered",
+  "No account found with this mobile number": "auth.noAccount",
   "Incorrect password": "auth.incorrectPassword",
   "Not logged in": "auth.notLoggedIn",
   "Current password is incorrect": "profile.currentPasswordIncorrect",

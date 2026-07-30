@@ -4,7 +4,6 @@ import { useState, useEffect, useRef } from "react";
 import { useUserStore, bootstrapAuth } from "@/store/user-store";
 import { useAppStore } from "@/store/app-store";
 import LoginForm from "@/components/auth/login-form";
-import { useLanguage } from "@/components/language-provider";
 import KuralLoadingScreen from "@/components/kural-loading-screen";
 
 export default function AuthGuard({
@@ -15,8 +14,6 @@ export default function AuthGuard({
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const currentUser = useUserStore((s) => s.currentUser);
   const loadUserActivity = useAppStore((s) => s.loadUserActivity);
-
-  const { t } = useLanguage();
 
   const [checkingSession, setCheckingSession] = useState(true);
   const [loaderVisible, setLoaderVisible] = useState(true);

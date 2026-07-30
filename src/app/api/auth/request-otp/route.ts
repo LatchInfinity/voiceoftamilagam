@@ -14,9 +14,15 @@ import {
   OTP_TTL_MS,
 } from "@/lib/auth/otp";
 import { sendEmailOtp } from "@/lib/auth/email";
-import { emailValidationError, normalizeEmail } from "@/lib/auth/validation";
+import {
+  emailValidationError,
+  mobileNumberToAuthEmail,
+  mobileNumberValidationError,
+  normalizeEmail,
+  normalizeMobileNumber,
+} from "@/lib/auth/validation";
 import { isDummyAuthEnabled } from "@/lib/auth/dummy-session";
-import { parseSignupFields } from "@/lib/auth/signup";
+import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,11 +52,90 @@ function emailPurpose(purpose: AuthOtpPurpose): "signup" | "login" | "reset" {
   return "login";
 }
 
+function isMobileOtpRequest(body: RequestOtpBody): boolean {
+  return typeof body.mobileNumber === "string" || !body.email;
+}
+
+function dummyWhatsAppOtpResponse(extra: Record<string, unknown> = {}) {
+  return NextResponse.json(
+    {
+      success: true,
+      dummy: true,
+      message: "Dummy WhatsApp OTP sent. Enter any 6-digit code.",
+      resendCooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
+      expiresInSeconds: Math.ceil(OTP_TTL_MS / 1000),
+      ...extra,
+    },
+    { headers: noStoreHeaders() },
+  );
+}
+
+async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purpose: AuthOtpPurpose) {
+  if (purpose === "PASSWORD_RESET") {
+    return NextResponse.json(
+      { success: false, error: "Password reset is not available for mobile OTP." },
+      { status: 400, headers: noStoreHeaders() },
+    );
+  }
+
+  const mobileNumber = normalizeMobileNumber(body.mobileNumber);
+  const mobileError = mobileNumberValidationError(mobileNumber);
+  if (mobileError) {
+    return NextResponse.json({ success: false, error: mobileError }, { status: 400, headers: noStoreHeaders() });
+  }
+
+  if (purpose === "SIGNUP") {
+    const parsed = parseMobileSignupFields(body);
+    if (!parsed.fields) {
+      return NextResponse.json({ success: false, error: parsed.error }, { status: 400, headers: noStoreHeaders() });
+    }
+  }
+
+  const ip = getRequestIp(request);
+  if (
+    !checkRateLimit(`mobile-otp-ip:${ip}`, 10, OTP_REQUEST_WINDOW_MS)
+    || !checkRateLimit(`mobile-otp:${purpose}:${mobileNumber}`, MAX_OTP_REQUESTS_PER_WINDOW, OTP_REQUEST_WINDOW_MS)
+  ) {
+    return NextResponse.json(
+      { success: false, error: "Too many OTP requests. Please try again later.", retryAfterSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000) },
+      { status: 429, headers: noStoreHeaders() },
+    );
+  }
+
+  if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled()) return dummyWhatsAppOtpResponse();
+    return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
+  }
+
+  const prisma = getPrisma();
+  const authEmail = mobileNumberToAuthEmail(mobileNumber);
+  const existing = await prisma.user.findFirst({
+    where: { OR: [{ mobileNumber }, { email: authEmail }] },
+    select: { blocked: true, emailVerified: true },
+  });
+
+  if (purpose === "SIGNUP" && existing?.emailVerified) {
+    return NextResponse.json({ success: false, error: "Mobile number already registered" }, { status: 409, headers: noStoreHeaders() });
+  }
+  if (purpose === "LOGIN" && (!existing || !existing.emailVerified)) {
+    return NextResponse.json({ success: false, error: "No account found with this mobile number" }, { status: 404, headers: noStoreHeaders() });
+  }
+  if (existing?.blocked) {
+    return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
+  }
+
+  return dummyWhatsAppOtpResponse({ remainingResends: MAX_OTP_REQUESTS_PER_WINDOW - 1 });
+}
+
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
     const body = await request.json().catch(() => ({})) as RequestOtpBody;
     const purpose = getPurpose(body);
+    if (isMobileOtpRequest(body)) {
+      return requestMobileOtp(request, body, purpose);
+    }
+
     const email = normalizeEmail(body.email);
     const emailError = emailValidationError(email);
     if (emailError) {
