@@ -20,7 +20,9 @@ interface DummyPayload {
 }
 
 export function isDummyAuthEnabled(): boolean {
-  return process.env.NODE_ENV !== "production" && process.env.KURAL_DUMMY_AUTH !== "false";
+  if (process.env.KURAL_DUMMY_AUTH === "false") return false;
+  if (process.env.KURAL_DUMMY_AUTH === "true") return true;
+  return process.env.NODE_ENV !== "production" || !process.env.DATABASE_URL;
 }
 
 export function hasValidDummyCsrf(request: NextRequest): boolean {
