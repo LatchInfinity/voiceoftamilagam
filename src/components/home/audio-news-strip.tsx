@@ -172,7 +172,7 @@ export default function AudioNewsStrip() {
                   </span>
                 </div>
                 <div className="p-3">
-                  <h3 className="text-xs font-bold leading-snug text-foreground line-clamp-2 mb-1">
+                  <h3 className="kural-news-headline text-xs font-bold leading-snug text-foreground line-clamp-2 mb-1">
                     {getArticleHeadlineText(item, language)}
                   </h3>
                   <NewsReactions articleId={item.id} compact className="mt-2" />

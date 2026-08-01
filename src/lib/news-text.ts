@@ -477,9 +477,9 @@ function titleCase(value: string): string {
   return value.replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
 }
 
-export function getCategoryDisplayText(category: string | undefined, _language?: NewsTextLanguage): string {
-  void _language;
+export function getCategoryDisplayText(category: string | undefined, language: NewsTextLanguage = "en"): string {
   if (!category) return "News";
+  if (language === "ta") return category.replace("தமிழ்நாடு ", "");
   return titleCase(englishCategory(category));
 }
 

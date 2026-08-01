@@ -4,7 +4,7 @@ import GlobalAudioProvider from "@/components/audio/global-audio-provider";
 import AudioPlayerPopup from "@/components/audio-player-popup";
 import LanguageProvider from "@/components/language-provider";
 import NewspaperMiniPlayer from "@/components/newspaper/newspaper-mini-player";
-import { DEFAULT_INTERFACE_LANGUAGE, LANGUAGE_COOKIE, coerceLanguage, translate, type LanguageCode } from "@/lib/i18n";
+import { LANGUAGE_COOKIE, coerceLanguage, translate, type LanguageCode } from "@/lib/i18n";
 import "./globals.css";
 
 async function getRequestLanguage(): Promise<LanguageCode> {
@@ -13,8 +13,9 @@ async function getRequestLanguage(): Promise<LanguageCode> {
 }
 
 export async function generateMetadata(): Promise<Metadata> {
-  const title = translate(DEFAULT_INTERFACE_LANGUAGE, "app.metadataTitle");
-  const description = translate(DEFAULT_INTERFACE_LANGUAGE, "app.metadataDescription");
+  const contentLanguage = await getRequestLanguage();
+  const title = translate(contentLanguage, "app.metadataTitle");
+  const description = translate(contentLanguage, "app.metadataDescription");
 
   return {
     title,
@@ -28,8 +29,8 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: {
       title,
       description,
-      locale: "en_IN",
-      alternateLocale: ["ta_IN"],
+      locale: contentLanguage === "ta" ? "ta_IN" : "en_IN",
+      alternateLocale: [contentLanguage === "ta" ? "en_IN" : "ta_IN"],
       type: "website",
     },
   };
@@ -39,7 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const contentLanguage = await getRequestLanguage();
 
   return (
-    <html lang={DEFAULT_INTERFACE_LANGUAGE} data-language={contentLanguage} className="h-full antialiased" suppressHydrationWarning>
+    <html lang={contentLanguage} data-language={contentLanguage} className="h-full antialiased" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
@@ -64,7 +65,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   var cookieLang = match ? decodeURIComponent(match[1]) : "";
                   var localLang = localStorage.getItem("kural-language");
                   var lang = (localLang === "en" || localLang === "ta") ? localLang : ((cookieLang === "en" || cookieLang === "ta") ? cookieLang : "ta");
-                  document.documentElement.lang = "en";
+                  document.documentElement.lang = lang;
                   document.documentElement.setAttribute("data-language", lang);
                 } catch(e) {}
               })();

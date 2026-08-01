@@ -91,10 +91,10 @@ export default function HeroBanner({
               </span>
             <span className="text-[10px] text-foreground-secondary/50">{displayCategory}</span>
           </div>
-          <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold leading-tight mb-3 text-foreground">
+          <h1 className="kural-news-headline text-xl sm:text-2xl lg:text-3xl font-bold leading-tight mb-3 text-foreground">
             {displayHeadline}
           </h1>
-          <p className="text-sm text-foreground-secondary/80 leading-relaxed mb-4 line-clamp-3">
+          <p className="kural-news-summary text-sm text-foreground-secondary/80 leading-relaxed mb-4 line-clamp-3">
             {displaySummary}
           </p>
           <div className="notranslate flex items-center gap-3 text-[11px] text-foreground-secondary/50 mt-auto" translate="no">

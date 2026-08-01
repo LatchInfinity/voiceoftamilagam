@@ -704,6 +704,17 @@ body {
   will-change: transform;
 }
 
+.kural-news-headline {
+  font-family: var(--font-serif);
+  letter-spacing: 0;
+}
+
+.kural-news-summary {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
 .kural-news-card:hover {
   z-index: 2;
   transform: translateY(-3px);
@@ -1460,32 +1471,71 @@ body {
 
   .kural-mobile-orbit-card {
     display: flex;
-    min-height: 6.85rem;
-    overflow: hidden;
+    position: relative;
+    min-height: 6.95rem;
+    overflow: visible;
+    border-color: color-mix(in oklab, var(--mobile-red) 44%, var(--mobile-border));
+    box-shadow: 0 8px 18px rgba(69, 47, 31, 0.06);
+  }
+
+  .kural-mobile-orbit-card.is-actions-open {
+    z-index: 20;
   }
 
   .kural-mobile-orbit-card.is-compact {
-    min-height: 6.2rem;
+    min-height: 6.45rem;
   }
 
   .kural-mobile-card-play {
-    height: 1.5rem;
+    min-width: 4.35rem;
+    height: 1.62rem;
     gap: 0.25rem;
     background: var(--mobile-red);
     color: #fff;
-    padding: 0 0.55rem;
-    font-size: 0.48rem;
+    padding: 0 0.62rem;
+    font-size: 0.5rem;
+    box-shadow: 0 7px 12px rgba(180, 58, 24, 0.14);
   }
 
   .kural-mobile-card-icon {
     display: grid;
-    width: 1.5rem;
-    height: 1.5rem;
+    width: 1.62rem;
+    height: 1.62rem;
     place-items: center;
     border: 1px solid var(--mobile-border);
     border-radius: 999px;
     background: #fff;
     color: var(--mobile-muted);
+    flex: 0 0 auto;
+  }
+
+  .kural-mobile-card-icon.is-active {
+    border-color: color-mix(in oklab, var(--mobile-red) 42%, var(--mobile-border));
+    background: color-mix(in oklab, var(--mobile-red) 10%, #fff);
+    color: var(--mobile-red);
+  }
+
+  .kural-mobile-card-actions-popover {
+    position: absolute;
+    top: 0.28rem;
+    bottom: auto;
+    left: auto;
+    right: 0.55rem;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    width: calc(62% - 0.55rem);
+    max-width: 13.25rem;
+    min-width: 11.8rem;
+    min-height: 2.28rem;
+    overflow-x: auto;
+    border: 1px solid var(--mobile-border);
+    border-radius: 7px;
+    background: #fff;
+    padding: 0.34rem 0.45rem;
+    box-shadow: 0 9px 18px rgba(69, 47, 31, 0.1);
   }
 
   .kural-mobile-topic-tile {

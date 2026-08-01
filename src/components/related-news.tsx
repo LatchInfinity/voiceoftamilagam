@@ -62,7 +62,7 @@ export default function RelatedNewsPanel({ currentId, category, language }: { cu
               <SafeImage src={n.imageUrl} aiSrc={n.aiImageUrl} fallbackSrc={getCategoryFallbackImageUrl(n.category)} alt="" className="w-full h-full object-cover" />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-medium leading-snug line-clamp-2 group-hover:text-accent transition-colors">
+              <p className="kural-news-headline text-xs font-medium leading-snug line-clamp-2 group-hover:text-accent transition-colors">
                 {getArticleHeadlineText(n, displayLanguage)}
               </p>
               <div className="notranslate flex items-center gap-2 mt-0.5" translate="no">

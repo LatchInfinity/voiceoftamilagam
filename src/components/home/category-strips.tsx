@@ -178,7 +178,7 @@ function CategoryStrip({
                 </span>
               </div>
               <div className="flex flex-1 flex-col p-3">
-                <h3 className="min-h-[34px] text-xs font-bold leading-snug text-foreground line-clamp-2">
+                <h3 className="kural-news-headline min-h-[34px] text-xs font-bold leading-snug text-foreground line-clamp-2">
                   {getArticleHeadlineText(item, language)}
                 </h3>
                 <div className="mt-2 min-w-0">

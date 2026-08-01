@@ -12,6 +12,28 @@ const MAX_CONCURRENT_GENERATIONS = 2;
 let activeGenerations = 0;
 const generationQueue: (() => void)[] = [];
 
+function envFlag(value: string | undefined): boolean | null {
+  if (!value) return null;
+  const normalized = value.trim().toLowerCase();
+  if (["1", "true", "yes", "on"].includes(normalized)) return true;
+  if (["0", "false", "no", "off"].includes(normalized)) return false;
+  return null;
+}
+
+export function isExternalAiImageGenerationDisabled(): boolean {
+  const explicit = envFlag(process.env.KURAL_DISABLE_EXTERNAL_AI_IMAGES)
+    ?? envFlag(process.env.DISABLE_EXTERNAL_AI_IMAGES);
+  if (explicit !== null) return explicit;
+
+  return Boolean(
+    process.env.RENDER
+    || process.env.RENDER_SERVICE_ID
+    || process.env.RENDER_SERVICE_NAME
+    || process.env.RENDER_EXTERNAL_URL
+    || process.env.RENDER_EXTERNAL_HOSTNAME,
+  );
+}
+
 function safeTopicKey(value: string): string {
   const cleaned = value
     .toLowerCase()
@@ -144,6 +166,10 @@ export async function ensureCachedAiImage(input: {
   const key = aiImageCacheKey({ topicKey: input.topicKey, prompt: input.prompt, width, height, seed });
   const cached = await readCachedAiImage(key);
   if (cached) return { key, buffer: cached, generated: false, cached: true };
+
+  if (isExternalAiImageGenerationDisabled()) {
+    return { key, buffer: null, generated: false, cached: false };
+  }
 
   if (await recentlyFailed(key)) {
     return { key, buffer: null, generated: false, cached: false, error: "recent_generation_failure" };

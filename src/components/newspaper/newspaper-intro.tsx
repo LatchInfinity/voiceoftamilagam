@@ -118,10 +118,10 @@ const pageTurnVariants = {
   }),
 };
 
-function readingTimeFor(text: string, _language: "ta" | "en"): string {
-  void _language;
+function readingTimeFor(text: string, language: "ta" | "en"): string {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   const minutes = Math.max(1, Math.ceil(words / 180));
+  if (language === "ta") return `${minutes} நிமிட வாசிப்பு`;
   return `${minutes} min read`;
 }
 
@@ -536,7 +536,7 @@ const PageCard = memo(function PageCard({
       }}
     >
       <PaperTexture />
-      <div className="absolute inset-0 flex flex-col p-5" style={{ zIndex: 1, fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+      <div className="absolute inset-0 flex flex-col p-5" style={{ zIndex: 1, fontFamily: "var(--font-sans)" }}>
         <div className="flex items-center gap-2 mb-3 flex-shrink-0">
           <span className="px-2 py-1 text-[9px] font-bold text-white rounded-sm" style={{ background: edition.accent }}>
             {translateCategory(article.category)}
@@ -564,7 +564,7 @@ const PageCard = memo(function PageCard({
           )}
         </div>
 
-        <h3 className="text-[19px] font-black leading-snug mb-3 line-clamp-2 flex-shrink-0" style={{ color: "#1a1a1a" }}>
+        <h3 className="kural-news-headline text-[19px] font-black leading-snug mb-3 line-clamp-2 flex-shrink-0" style={{ color: "#1a1a1a" }}>
           {headline}
         </h3>
 
@@ -574,7 +574,7 @@ const PageCard = memo(function PageCard({
 
         <div className="flex-1 min-h-0 overflow-hidden">
           <div className="flex h-full flex-col gap-3">
-            <p className="text-[13px] leading-relaxed line-clamp-4" style={{ color: "#46413b" }}>
+            <p className="kural-news-summary text-[13px] leading-relaxed line-clamp-4" style={{ color: "#46413b" }}>
               {summary}
             </p>
 
@@ -605,7 +605,7 @@ const PageCard = memo(function PageCard({
                         <span className="inline-flex rounded-sm px-1.5 py-0.5 text-[8px] font-black uppercase text-white" style={{ background: itemGradient.badge }}>
                           {translateCategory(item.category)}
                         </span>
-                        <p className="mt-1 line-clamp-3 text-[11px] font-bold leading-snug" style={{ color: "#2b2722" }}>
+                        <p className="kural-news-headline mt-1 line-clamp-3 text-[11px] font-bold leading-snug" style={{ color: "#2b2722" }}>
                           {itemHeadline}
                         </p>
                         <span className="mt-1 inline-flex items-center gap-1 text-[9px] font-bold" style={{ color: edition.accent }}>
@@ -948,7 +948,7 @@ export function MobileNewspaperView() {
         title={languageLabel}
       >
         <Languages size={14} />
-        {language === "ta" ? "தமிழ்" : "English"}
+        {language === "ta" ? t("language.tamil") : t("language.english")}
       </button>
 
       <div
@@ -1088,6 +1088,8 @@ const NewspaperSpread = memo(function NewspaperSpread({
   handleReactionFn: (articleId: string, reaction: ReactionType) => void;
   newsData: NewsItem[];
 }) {
+  const { t } = useLanguage();
+
   if (!leftArticle) return null;
 
   const visibleArticleIds = new Set([leftArticle.id, rightArticle?.id].filter((id): id is string => Boolean(id)));
@@ -1152,7 +1154,7 @@ const NewspaperSpread = memo(function NewspaperSpread({
               style={{ flex: 1, height: "min(82vh, 840px)", background: "#f5f5f0" }}
             >
               <PaperTexture />
-              <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— End of Edition —</span>
+              <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— {t("newspaper.endOfEdition")} —</span>
             </div>
           )}
         </div>
@@ -1226,7 +1228,7 @@ function CoverPageComponent({ edition, today, newsData, handleOpen }: {
           </div>
 
           <section className="mt-4 rounded-md border px-5 py-4" style={{ borderColor: "#eadfce", background: "rgba(255,255,255,0.46)" }}>
-            <h2 className="text-[26px] font-black leading-[1.12] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+            <h2 className="text-[26px] font-black leading-[1.12] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "var(--font-serif)" }}>
               {headline}
             </h2>
             <p className="mt-3 text-[12px] font-semibold leading-relaxed line-clamp-3" style={{ color: "#5f574f" }}>
@@ -1310,7 +1312,7 @@ function FoldedNewspaperComponent({ edition, today, newsData, handleFoldedClick,
               <div className="w-full overflow-hidden rounded-md shadow-sm">
                 <NewspaperThumbnail article={leadArticle} isActive={false} aspectRatio="16/9" />
               </div>
-              <h2 className="mt-4 text-[18px] font-black leading-[1.18] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "'Noto Sans Tamil', Georgia, serif" }}>
+              <h2 className="mt-4 text-[18px] font-black leading-[1.18] tracking-tight line-clamp-3" style={{ color: "#1f1b16", fontFamily: "var(--font-serif)" }}>
                 {headline}
               </h2>
               <p className="mt-2 text-[10px] font-semibold leading-relaxed line-clamp-3" style={{ color: "#655d54" }}>
@@ -1821,7 +1823,7 @@ export default function NewspaperView() {
               title={languageLabel}
             >
               <Languages size={14} />
-              {language === "ta" ? "தமிழ்" : "English"}
+              {language === "ta" ? t("language.tamil") : t("language.english")}
             </button>
           </div>
         </div>

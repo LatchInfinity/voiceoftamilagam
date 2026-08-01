@@ -242,7 +242,7 @@ export default function NewsCard({
 
         <h3
           key={`headline-${item.id}-${textLanguage}`}
-          className={`text-[15px] font-extrabold leading-snug text-foreground group-hover:text-accent transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
+          className={`kural-news-headline text-[15px] font-extrabold leading-snug text-foreground group-hover:text-accent transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
           style={{
             display: "-webkit-box",
             WebkitLineClamp: 2,
@@ -256,7 +256,7 @@ export default function NewsCard({
 
         <p
           key={`summary-${item.id}-${textLanguage}`}
-          className={`text-xs leading-5 text-foreground-secondary/70 min-h-[40px] transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
+          className={`kural-news-summary text-xs leading-5 text-foreground-secondary/70 min-h-[40px] transition-all duration-200 ease-out ${transitioningLanguage ? "opacity-0 translate-y-1" : "opacity-100 translate-y-0"}`}
           style={{
             display: "-webkit-box",
             WebkitLineClamp: 2,

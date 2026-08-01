@@ -97,11 +97,11 @@ export default function TopStory() {
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black leading-tight text-foreground">
+            <h1 className="kural-news-headline text-2xl sm:text-3xl lg:text-4xl font-black leading-tight text-foreground">
               {getArticleHeadlineText(top, language)}
             </h1>
 
-            <p className="text-sm leading-7 text-foreground-secondary/80 line-clamp-3">
+            <p className="kural-news-summary text-sm leading-7 text-foreground-secondary/80 line-clamp-3">
               {getArticleDisplayText(top, language)}
             </p>
 

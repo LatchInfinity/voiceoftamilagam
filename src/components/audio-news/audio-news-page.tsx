@@ -117,7 +117,7 @@ function AudioNewsCard({
       </div>
 
       <div className="flex flex-1 flex-col p-4">
-        <h3 className="min-h-[54px] text-[15px] font-black leading-snug text-foreground line-clamp-2">
+        <h3 className="kural-news-headline min-h-[54px] text-[15px] font-black leading-snug text-foreground line-clamp-2">
           {headline}
         </h3>
 

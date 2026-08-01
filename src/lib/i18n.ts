@@ -187,12 +187,11 @@ export function categoryKey(category: string | null | undefined): string {
   return CATEGORY_TO_KEY[category] || category.toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
-export function translateCategory(category: string | null | undefined, _language?: LanguageCode): string {
-  void _language;
-  if (!category) return translate(DEFAULT_INTERFACE_LANGUAGE, "categories.allNews");
+export function translateCategory(category: string | null | undefined, language: LanguageCode = DEFAULT_INTERFACE_LANGUAGE): string {
+  if (!category) return translate(language, "categories.allNews");
   const key = CATEGORY_TO_KEY[category];
-  if (key) return translate(DEFAULT_INTERFACE_LANGUAGE, `categories.${key}`);
-  return category.replace("தமிழ்நாடு ", "Tamil Nadu ");
+  if (key) return translate(language, `categories.${key}`);
+  return category.replace("தமிழ்நாடு ", language === "en" ? "Tamil Nadu " : "");
 }
 
 export function formatDateForLanguage(value: string | Date | undefined, language: LanguageCode, options: Intl.DateTimeFormatOptions = {}): string {

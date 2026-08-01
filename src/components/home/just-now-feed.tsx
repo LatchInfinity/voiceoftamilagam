@@ -94,7 +94,7 @@ export default function JustNowFeed() {
                     <span className="text-[9px] text-foreground-secondary/30">·</span>
                     <span className="text-[9px] text-foreground-secondary/40">{time}</span>
                   </div>
-                  <h3 className="text-xs font-semibold leading-snug text-foreground group-hover:text-red-600 transition-colors line-clamp-2">
+                  <h3 className="kural-news-headline text-xs font-semibold leading-snug text-foreground group-hover:text-red-600 transition-colors line-clamp-2">
                     {getArticleHeadlineText(item, language)}
                   </h3>
                   <NewsReactions articleId={item.id} compact className="mt-1.5" />

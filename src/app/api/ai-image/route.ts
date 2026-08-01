@@ -1,5 +1,11 @@
 import { stableImageSeed } from "@/lib/ai-image-url";
-import { ensureCachedAiImage, readCachedAiImage, readRelatedCachedAiImage, aiImageCacheKey } from "@/lib/ai-image-cache";
+import {
+  ensureCachedAiImage,
+  isExternalAiImageGenerationDisabled,
+  readCachedAiImage,
+  readRelatedCachedAiImage,
+  aiImageCacheKey,
+} from "@/lib/ai-image-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,6 +23,43 @@ function imageResponse(buffer: Buffer, cacheStatus: string, key: string): Respon
       "Content-Type": "image/jpeg",
       "Cache-Control": "public, max-age=31536000, immutable",
       "X-Image-Cache": cacheStatus,
+      "X-Image-Topic": key,
+    },
+  });
+}
+
+function localFallbackImageResponse(key: string, width: number, height: number): Response {
+  const seed = stableImageSeed(key);
+  const hue = seed % 360;
+  const hueTwo = (hue + 34) % 360;
+  const hueThree = (hue + 188) % 360;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="Kural news image">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+<stop offset="0%" stop-color="hsl(${hue}, 42%, 84%)"/>
+<stop offset="55%" stop-color="hsl(${hueTwo}, 38%, 79%)"/>
+<stop offset="100%" stop-color="hsl(${hueThree}, 34%, 86%)"/>
+</linearGradient>
+<linearGradient id="paper" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0%" stop-color="rgba(255,255,255,0.54)"/>
+<stop offset="100%" stop-color="rgba(255,255,255,0.16)"/>
+</linearGradient>
+</defs>
+<rect width="100%" height="100%" fill="url(#bg)"/>
+<circle cx="${Math.round(width * 0.16)}" cy="${Math.round(height * 0.18)}" r="${Math.round(width * 0.16)}" fill="rgba(255,255,255,0.26)"/>
+<circle cx="${Math.round(width * 0.84)}" cy="${Math.round(height * 0.2)}" r="${Math.round(width * 0.22)}" fill="rgba(255,255,255,0.18)"/>
+<path d="M ${Math.round(width * 0.08)} ${Math.round(height * 0.72)} C ${Math.round(width * 0.28)} ${Math.round(height * 0.56)}, ${Math.round(width * 0.5)} ${Math.round(height * 0.88)}, ${Math.round(width * 0.92)} ${Math.round(height * 0.62)}" fill="none" stroke="rgba(255,255,255,0.32)" stroke-width="${Math.max(2, Math.round(width * 0.01))}"/>
+<g opacity="0.5" fill="url(#paper)">
+<rect x="${Math.round(width * 0.12)}" y="${Math.round(height * 0.64)}" width="${Math.round(width * 0.32)}" height="${Math.round(height * 0.11)}" rx="8"/>
+<rect x="${Math.round(width * 0.5)}" y="${Math.round(height * 0.58)}" width="${Math.round(width * 0.36)}" height="${Math.round(height * 0.13)}" rx="8"/>
+</g>
+</svg>`;
+
+  return new Response(svg, {
+    headers: {
+      "Content-Type": "image/svg+xml; charset=utf-8",
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "X-Image-Cache": "local-render-fallback",
       "X-Image-Topic": key,
     },
   });
@@ -44,10 +87,16 @@ export async function GET(request: Request) {
 
   const result = await ensureCachedAiImage({ topicKey, prompt, width, height, seed });
   if (!result.buffer) {
+    const externalGenerationDisabled = isExternalAiImageGenerationDisabled();
     const related = await readRelatedCachedAiImage(result.key);
     if (related) {
-      console.warn(`[IMAGE FALLBACK] route=/api/ai-image reason=${result.error || "generation_failed"} topic=${result.key} related=${related.key}`);
+      if (!externalGenerationDisabled) {
+        console.warn(`[IMAGE FALLBACK] route=/api/ai-image reason=${result.error || "generation_failed"} topic=${result.key} related=${related.key}`);
+      }
       return imageResponse(related.buffer, "related-hit", related.key);
+    }
+    if (externalGenerationDisabled) {
+      return localFallbackImageResponse(result.key, width, height);
     }
     return new Response(result.error || "AI image generation failed", { status: 503 });
   }

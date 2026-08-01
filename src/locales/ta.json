@@ -127,12 +127,18 @@
     "audioNews": "ஆடியோ செய்திகள்",
     "briefings": "சுருக்கங்கள்",
     "featuredBriefing": "சிறப்பு சுருக்கம்",
+    "goodAfternoon": "மதிய வணக்கம், {name}",
+    "goodEvening": "மாலை வணக்கம், {name}",
+    "goodMorning": "காலை வணக்கம், {name}",
+    "inYourOrbit": "உங்களுக்கான செய்திகள்",
     "kuralAudio": "குரல் ஆடியோ",
     "latestAudioBriefings": "சமீபத்திய ஆடியோ சுருக்கங்கள்",
     "listenNow": "இப்போது கேள்",
     "listener": "கேட்பவர்",
     "noAudioBriefings": "ஆடியோ சுருக்கங்கள் கிடைக்கவில்லை",
     "profileFallback": "ஆடியோ செய்தி சுயவிவரம்",
+    "queue": "வரிசை",
+    "reader": "வாசகர்",
     "recommended": "உங்களுக்கான பரிந்துரைகள்",
     "searchAudioNews": "ஆடியோ செய்திகளை தேடு",
     "trendingAudioNews": "டிரெண்டிங் ஆடியோ செய்திகள்"
@@ -343,6 +349,7 @@
   "newspaper": {
     "aiPowered": "AI குரல் செய்திகள்",
     "articles": "கட்டுரைகள்",
+    "endOfEdition": "பதிப்பு முடிவு",
     "listenLabel": "கேள்",
     "open": "செய்தித்தாளை திற",
     "reactions": {

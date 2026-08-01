@@ -127,12 +127,18 @@
     "audioNews": "Audio News",
     "briefings": "briefings",
     "featuredBriefing": "Featured briefing",
+    "goodAfternoon": "Good afternoon, {name}",
+    "goodEvening": "Good evening, {name}",
+    "goodMorning": "Good morning, {name}",
+    "inYourOrbit": "In Your Orbit",
     "kuralAudio": "Kural audio",
     "latestAudioBriefings": "Latest Audio Briefings",
     "listenNow": "Listen Now",
     "listener": "Listener",
     "noAudioBriefings": "No audio briefings found",
     "profileFallback": "Audio news profile",
+    "queue": "Queue",
+    "reader": "Reader",
     "recommended": "Recommended For You",
     "searchAudioNews": "Search audio news",
     "trendingAudioNews": "Trending Audio News"
@@ -343,6 +349,7 @@
   "newspaper": {
     "aiPowered": "AI-Powered Tamil Voice News",
     "articles": "Articles",
+    "endOfEdition": "End of Edition",
     "listenLabel": "Listen",
     "open": "Open Newspaper",
     "reactions": {

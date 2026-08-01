@@ -8,6 +8,7 @@ import {
   Camera,
   Clock,
   ExternalLink,
+  Heart,
   Headphones,
   Home,
   Languages,
@@ -21,6 +22,7 @@ import {
   RefreshCw,
   Search,
   Share2,
+  ThumbsUp,
   Trash2,
   Upload,
   User,
@@ -43,7 +45,7 @@ import {
 } from "@/lib/news-text";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import type { NewsItem } from "@/types";
+import type { NewsItem, ReactionType } from "@/types";
 
 const PROFILE_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 const PROFILE_IMAGE_MAX_SIZE = 5 * 1024 * 1024;
@@ -94,9 +96,8 @@ function toQueueItem(item: NewsItem): QueueItem {
   };
 }
 
-function categoryLabel(item: Pick<NewsItem, "category"> | QueueItem, _language?: "ta" | "en"): string {
-  void _language;
-  return getCategoryDisplayText(item.category || "", "en");
+function categoryLabel(item: Pick<NewsItem, "category"> | QueueItem, language: "ta" | "en"): string {
+  return getCategoryDisplayText(item.category || "", language);
 }
 
 function formatDuration(seconds: number): string {
@@ -127,9 +128,8 @@ function matchesTerms(item: NewsItem, terms: readonly string[]): boolean {
   return terms.some((term) => haystack.includes(term.toLowerCase()));
 }
 
-function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], _language: "ta" | "en"): string {
-  void _language;
-  return filter.label.en;
+function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], language: "ta" | "en"): string {
+  return filter.label[language];
 }
 
 function filterGradient(filter: MobileCategoryFilter, items: NewsItem[] = []) {
@@ -160,12 +160,15 @@ function filterTileStyle(filter: MobileCategoryFilter, items: NewsItem[]): CSSPr
   } as CSSProperties;
 }
 
-function greetingFor(_language: "ta" | "en", username?: string): string {
+function greetingFor(
+  username: string | undefined,
+  t: (key: string, params?: Record<string, string | number>) => string,
+): string {
   const hour = new Date().getHours();
-  const name = username?.trim().split(/\s+/)[0] || "Reader";
-  if (hour < 12) return `Good morning, ${name}`;
-  if (hour < 17) return `Good afternoon, ${name}`;
-  return `Good evening, ${name}`;
+  const name = username?.trim().split(/\s+/)[0] || t("mobile.reader");
+  if (hour < 12) return t("mobile.goodMorning", { name });
+  if (hour < 17) return t("mobile.goodAfternoon", { name });
+  return t("mobile.goodEvening", { name });
 }
 
 function resolveNav(activeNav: string): MobileNavId {
@@ -368,7 +371,7 @@ export default function MobileHome() {
         <main className="kural-mobile-main">
           <MobileGreeting
             dateLabel={date(new Date(), { weekday: "short", month: "short", day: "numeric" })}
-            greeting={greetingFor(language, currentUser?.username)}
+            greeting={greetingFor(currentUser?.username, t)}
             loading={newsLoading}
             onRefresh={() => { void refreshNews(language); }}
           />
@@ -391,7 +394,7 @@ export default function MobileHome() {
           )}
 
           <MobileOrbitSection
-            title="In Your Orbit"
+            title={t("mobile.inYourOrbit")}
             items={orbitItems}
             savedArticles={savedArticles}
             onPlay={playItem}
@@ -489,7 +492,7 @@ export default function MobileHome() {
 
       {nav === "profile" && (
         <main className="kural-mobile-main">
-          <MobilePageTitle eyebrow="Listener" title={t("common.profile")} count={savedArticles.length} />
+          <MobilePageTitle eyebrow={t("mobile.listener")} title={t("common.profile")} count={savedArticles.length} />
           <section className="kural-mobile-profile-card">
             <div className="flex items-center gap-3">
               <button
@@ -508,7 +511,7 @@ export default function MobileHome() {
                 </span>
               </button>
               <div className="min-w-0">
-                <h2 className="truncate text-lg font-black text-[var(--mobile-ink)]">{currentUser?.username || "Kural listener"}</h2>
+                <h2 className="truncate text-lg font-black text-[var(--mobile-ink)]">{currentUser?.username || t("mobile.profileFallback")}</h2>
                 <p className="truncate text-xs font-semibold text-[var(--mobile-muted)]">
                   {currentUser?.mobileNumber || currentUser?.email || t("mobile.profileFallback")}
                 </p>
@@ -754,7 +757,7 @@ function MobileLeadStory({
   onShare: (item: NewsItem) => void;
 }) {
   const { language, t, relativeTime } = useLanguage();
-  const queueLabel = "Queue";
+  const queueLabel = t("mobile.queue");
   return (
     <article className="kural-mobile-lead-card">
       <MobileGradientArt item={item} className="h-[132px]" badgeSize="large">
@@ -825,7 +828,7 @@ function MobileOrbitSection({
   onShare: (item: NewsItem) => void;
 }) {
   const { t } = useLanguage();
-  const allLabel = "all";
+  const allLabel = t("common.all").toLowerCase();
   if (items.length === 0) return null;
   return (
     <section className="space-y-2">
@@ -938,55 +941,113 @@ function MobileOrbitCard({
   onSave: (item: NewsItem) => void;
   onShare: (item: NewsItem) => void;
 }) {
-  const { language, t, relativeTime } = useLanguage();
+  const { language, t } = useLanguage();
+  const currentTrack = useAudioStore((s) => s.currentTrack);
+  const isPlaying = useAudioStore((s) => s.isPlaying);
+  const isLoading = useAudioStore((s) => s.isLoading);
+  const currentUser = useUserStore((s) => s.currentUser);
+  const setReaction = useAppStore((s) => s.setReaction);
+  const removeReaction = useAppStore((s) => s.removeReaction);
+  const getUserReaction = useAppStore((s) => s.getUserReaction);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const username = currentUser?.username || "anonymous";
+  const activeReaction = getUserReaction(item.id, username);
+  const isCurrent = currentTrack?.articleId === item.id;
+  const playLabel = isCurrent && isLoading
+    ? t("common.loading")
+    : isCurrent
+      ? t("common.nowPlaying")
+      : t("common.play");
+  const handleReaction = (reaction: ReactionType) => {
+    if (activeReaction === reaction) {
+      removeReaction(item.id);
+      return;
+    }
+    setReaction(item.id, reaction);
+  };
+
   return (
-    <article className={`kural-mobile-orbit-card items-stretch ${compact ? "is-compact" : ""}`}>
+    <article className={`kural-mobile-orbit-card items-stretch ${compact ? "is-compact" : ""} ${actionsOpen ? "is-actions-open" : ""}`}>
       <button
         type="button"
         onClick={() => onPlay(item, queue, index)}
-        className="grid w-[42%] shrink-0 self-stretch text-left"
+        className="grid w-[38%] shrink-0 self-stretch overflow-hidden rounded-l-[7px] text-left"
         aria-label={`${t("common.play")} ${getArticleHeadlineText(item, language)}`}
       >
         <MobileGradientArt item={item} className="h-full min-h-[106px] w-full" />
       </button>
-      <div className="flex min-w-0 flex-1 flex-col p-2.5">
+      <div className="flex min-w-0 flex-1 flex-col p-2.5 pr-2">
+        {isCurrent ? (
+          <p className="notranslate inline-flex items-center gap-1 truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]" translate="no">
+            <span className="grid h-2.5 w-2.5 place-items-center">
+              <span className={`h-2 w-1 rounded-full bg-[var(--mobile-red)] ${isPlaying || isLoading ? "animate-pulse" : ""}`} />
+            </span>
+            {t("common.nowPlaying")}
+          </p>
+        ) : null}
         <p className="truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]">
           {categoryLabel(item, language)}
         </p>
         <h3 className="mt-1 line-clamp-2 text-[12px] font-black leading-snug text-[var(--mobile-ink)]">
           {getArticleHeadlineText(item, language)}
         </h3>
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[7px] font-bold text-[var(--mobile-muted)]">
-          <span>{audioDuration()}</span>
-          <span>{relativeTime(item.publishedAt, true)}</span>
-        </div>
-        <NewsReactions articleId={item.id} compact className="mt-2" />
         <div className="mt-auto flex items-center justify-between gap-1 pt-2">
           <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-card-play">
-            <Play size={8} fill="currentColor" />
-            {t("common.play")}
+            {isCurrent ? <Radio size={8} fill="currentColor" /> : <Play size={8} fill="currentColor" />}
+            {playLabel}
           </button>
-          <div className="flex items-center gap-1">
-            {item.sourceUrl ? (
-              <a
-                href={item.sourceUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="kural-mobile-card-icon"
-                aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
-              >
-                <ExternalLink size={10} />
-              </a>
-            ) : null}
-            <button type="button" onClick={() => onShare(item)} className="kural-mobile-card-icon" aria-label={t("common.share")}>
-              <Share2 size={10} />
-            </button>
-            <button type="button" onClick={() => onSave(item)} className="kural-mobile-card-icon" aria-label={isSaved ? t("common.saved") : t("common.save")}>
-              {isSaved ? <BookmarkCheck size={10} fill="currentColor" /> : <Plus size={10} />}
+          <div className="relative flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setActionsOpen((open) => !open)}
+              className="kural-mobile-card-icon"
+              aria-expanded={actionsOpen}
+              aria-label={actionsOpen ? t("common.close") : t("common.menu")}
+            >
+              {actionsOpen ? <X size={10} /> : <Plus size={10} />}
             </button>
           </div>
         </div>
       </div>
+      {actionsOpen && (
+        <div className="notranslate kural-mobile-card-actions-popover" translate="no">
+          <button
+            type="button"
+            onClick={() => handleReaction("like")}
+            className={`kural-mobile-card-icon ${activeReaction === "like" ? "is-active" : ""}`}
+            aria-label={t("reactions.like")}
+            title={t("reactions.like")}
+          >
+            <ThumbsUp size={10} fill={activeReaction === "like" ? "currentColor" : "none"} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleReaction("love")}
+            className={`kural-mobile-card-icon ${activeReaction === "love" ? "is-active" : ""}`}
+            aria-label={t("reactions.love")}
+            title={t("reactions.love")}
+          >
+            <Heart size={10} fill={activeReaction === "love" ? "currentColor" : "none"} />
+          </button>
+          <button type="button" onClick={() => onShare(item)} className="kural-mobile-card-icon" aria-label={t("common.share")}>
+            <Share2 size={10} />
+          </button>
+          {item.sourceUrl ? (
+            <a
+              href={item.sourceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="kural-mobile-card-icon"
+              aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
+            >
+              <ExternalLink size={10} />
+            </a>
+          ) : null}
+          <button type="button" onClick={() => onSave(item)} className="kural-mobile-card-icon" aria-label={isSaved ? t("common.saved") : t("common.save")}>
+            {isSaved ? <BookmarkCheck size={10} fill="currentColor" /> : <Bookmark size={10} />}
+          </button>
+        </div>
+      )}
     </article>
   );
 }
