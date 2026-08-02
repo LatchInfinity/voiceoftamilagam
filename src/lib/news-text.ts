@@ -519,13 +519,13 @@ function isGenericEnglishSummary(value: string): boolean {
 
 export function buildEnglishSummary(item: NewsTextInput): string {
   const existing = cleanNewsText(item.englishSummary, { maxLength: 520 });
-  if (existing && !isGenericEnglishSummary(existing)) return existing;
+  if (existing && !isMostlyTamil(existing) && !isGenericEnglishSummary(existing)) return existing;
 
   const sourceText = cleanNewsText(`${item.summary || ""} ${item.tamilSummary || ""} ${item.content || ""}`, { maxLength: 900 });
   if (sourceText && !isMostlyTamil(sourceText)) return truncateAtBoundary(sourceText, 520);
 
   const directTranslation = translateTamilTextDirectly(sourceText || item.headline || item.title, 520);
-  if (directTranslation) return directTranslation;
+  if (directTranslation && !isMostlyTamil(directTranslation)) return directTranslation;
 
   const topics = Array.from(new Set(ENGLISH_TOPIC_HINTS.filter(([pattern]) => pattern.test(sourceText)).map(([, label]) => label))).slice(0, 3);
   const phrases = Array.from(new Set(IMPORTANT_PHRASES.filter(([pattern]) => pattern.test(sourceText)).map(([, label]) => label))).slice(0, 4);
@@ -570,7 +570,9 @@ export function getArticleHeadlineText(item: NewsTextInput, language: NewsTextLa
   }
 
   if (fallbackHeadline && isMostlyTamil(fallbackHeadline)) {
-    return translateTamilTextDirectly(fallbackHeadline, maxLength);
+    const translatedHeadline = translateTamilTextDirectly(fallbackHeadline, maxLength);
+    if (translatedHeadline && !isMostlyTamil(translatedHeadline)) return translatedHeadline;
+    return firstSentence(buildEnglishSummary(item), maxLength) || "Tamil Nadu News";
   }
 
   if (fallbackHeadline) return firstSentence(fallbackHeadline, maxLength);
@@ -580,7 +582,9 @@ export function getArticleHeadlineText(item: NewsTextInput, language: NewsTextLa
 
 export function getArticleContentText(item: NewsTextInput, language: NewsTextLanguage, maxLength = 5000): string {
   if (language === "en") {
-    return cleanNewsText(item.englishContent || buildEnglishSummary(item), { maxLength: Math.min(maxLength, 1200) });
+    const englishContent = cleanNewsText(item.englishContent || "", { maxLength: Math.min(maxLength, 1200) });
+    if (englishContent && !isMostlyTamil(englishContent)) return englishContent;
+    return cleanNewsText(buildEnglishSummary(item), { maxLength: Math.min(maxLength, 1200) });
   }
 
   return buildNewsContent(item.summary || item.tamilSummary, item.content, item.headline || item.title || "", maxLength);

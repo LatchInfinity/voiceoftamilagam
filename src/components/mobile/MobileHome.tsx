@@ -186,7 +186,7 @@ function resolveNav(activeNav: string): MobileNavId {
 }
 
 export default function MobileHome() {
-  const { language, setLanguage, t, category: translateCategory, date } = useLanguage();
+  const { language, interfaceLanguage, setLanguage, t, category: translateCategory, date } = useLanguage();
   const activeNav = useAppStore((s) => s.activeNav);
   const setActiveNav = useAppStore((s) => s.setActiveNav);
   const playNews = useAppStore((s) => s.playNews);
@@ -482,7 +482,7 @@ export default function MobileHome() {
                 className="kural-mobile-topic-tile"
                 style={filterTileStyle(cat, newsData)}
               >
-                <span>{filterLabel(cat, language)}</span>
+                <span>{filterLabel(cat, interfaceLanguage)}</span>
                 <small>{t("common.news")}</small>
               </button>
             ))}
@@ -705,7 +705,7 @@ function MobileCategoryChips({
   articles: NewsItem[];
   onSelect: (id: MobileCategoryId) => void;
 }) {
-  const { language } = useLanguage();
+  const { interfaceLanguage } = useLanguage();
   return (
     <section className="-mx-3 overflow-x-auto px-3 scrollbar-none">
       <div className="flex w-max gap-1.5 py-1">
@@ -719,7 +719,7 @@ function MobileCategoryChips({
               className={`kural-mobile-topic-chip ${isActive ? "is-active" : ""}`}
               style={filterChipStyle(filter, articles, isActive)}
             >
-              {filterLabel(filter, language)}
+              {filterLabel(filter, interfaceLanguage)}
             </button>
           );
         })}
@@ -941,7 +941,7 @@ function MobileOrbitCard({
   onSave: (item: NewsItem) => void;
   onShare: (item: NewsItem) => void;
 }) {
-  const { language, t } = useLanguage();
+  const { language, interfaceLanguage, t } = useLanguage();
   const currentTrack = useAudioStore((s) => s.currentTrack);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const isLoading = useAudioStore((s) => s.isLoading);
@@ -986,7 +986,7 @@ function MobileOrbitCard({
           </p>
         ) : null}
         <p className="truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]">
-          {categoryLabel(item, language)}
+          {categoryLabel(item, interfaceLanguage)}
         </p>
         <h3 className="mt-1 line-clamp-2 text-[12px] font-black leading-snug text-[var(--mobile-ink)]">
           {getArticleHeadlineText(item, language)}
@@ -1063,7 +1063,7 @@ function MobileGradientArt({
   children?: React.ReactNode;
   badgeSize?: "small" | "large";
 }) {
-  const { language } = useLanguage();
+  const { interfaceLanguage } = useLanguage();
   const gradient = getCategoryGradient(item.category);
   return (
     <div className={`kural-mobile-gradient-art ${className}`} style={{ background: gradient.background }}>
@@ -1073,7 +1073,7 @@ function MobileGradientArt({
         className={badgeSize === "large" ? "kural-mobile-art-badge is-large" : "kural-mobile-art-badge"}
         style={{ background: gradient.badge }}
       >
-        {categoryLabel(item, language)}
+        {categoryLabel(item, interfaceLanguage)}
       </span>
       {children}
     </div>
@@ -1212,7 +1212,7 @@ function MobileMiniPlayer() {
   const isLoading = useAudioStore((s) => s.isLoading);
   const toggle = useAudioStore((s) => s.toggle);
   const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
-  const { language, t } = useLanguage();
+  const { interfaceLanguage, t } = useLanguage();
 
   if (!track || isPopupOpen) return null;
 
@@ -1226,7 +1226,7 @@ function MobileMiniPlayer() {
           <span className="min-w-0 flex-1">
             <span className="line-clamp-1 text-[11px] font-black leading-tight">{track.title}</span>
             <span className="mt-0.5 block text-[8px] font-bold text-white/60">
-              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {categoryLabel(track, language)}
+              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {categoryLabel(track, interfaceLanguage)}
             </span>
           </span>
         </button>

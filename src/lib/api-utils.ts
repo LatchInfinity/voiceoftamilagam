@@ -108,7 +108,10 @@ export function localizeStaticNewsItem(item: NewsItem, language: LanguageCode): 
     item.englishHeadline || getArticleHeadlineText({ ...base, englishSummary }, "en"),
     englishSummary,
   );
-  const englishContent = item.englishContent || getArticleContentText({ ...base, englishHeadline, englishSummary }, "en");
+  const cachedEnglishContent = cleanNewsText(item.englishContent || "", { maxLength: 1200 });
+  const englishContent = cachedEnglishContent && !TAMIL_TEXT_RE.test(cachedEnglishContent)
+    ? cachedEnglishContent
+    : getArticleContentText({ ...base, englishHeadline, englishSummary }, "en");
   const localizedTitle = language === "en" ? (englishHeadline || title) : title;
   const localizedHeadline = language === "en" ? (englishHeadline || headline) : headline;
   const localizedSummary = language === "en" ? (englishSummary || tamilSummary) : tamilSummary;
@@ -160,12 +163,16 @@ export function mapArticleRow(
   const cachedEnglishHeadline = cleanNewsTitle(row.english_headline || row.english_title || "");
   const cachedEnglishSummary = cleanNewsText(row.english_summary || "", { maxLength: 520 });
   const cachedEnglishContent = cleanNewsText(row.english_content || "", { maxLength: 5000 });
-  const englishSummary = cachedEnglishSummary || buildEnglishSummary({ headline, summary, content, category });
+  const englishSummary = cachedEnglishSummary && !TAMIL_TEXT_RE.test(cachedEnglishSummary)
+    ? cachedEnglishSummary
+    : buildEnglishSummary({ headline, summary, content, category });
   const englishHeadline = readableEnglishHeadline(
     cachedEnglishHeadline || getArticleHeadlineText({ headline, title, summary, content, englishSummary, category }, "en"),
     englishSummary,
   );
-  const englishContent = cachedEnglishContent || englishSummary;
+  const englishContent = cachedEnglishContent && !TAMIL_TEXT_RE.test(cachedEnglishContent)
+    ? cachedEnglishContent
+    : englishSummary;
   const localizedTitle = language === "en" ? readableEnglishHeadline(row.english_title || englishHeadline, englishSummary) : title;
   const localizedHeadline = language === "en" ? (englishHeadline || headline) : headline;
   const localizedSummary = language === "en" ? (englishSummary || summary) : summary;

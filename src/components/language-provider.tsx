@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import {
+  DEFAULT_INTERFACE_LANGUAGE,
   DEFAULT_LANGUAGE,
   LANGUAGE_COOKIE,
   LANGUAGE_STORAGE_KEY,
@@ -21,6 +22,7 @@ import {
 
 interface LanguageContextValue {
   language: LanguageCode;
+  interfaceLanguage: LanguageCode;
   setLanguage: (language: LanguageCode) => void;
   t: (key: string, params?: Record<string, string | number>) => string;
   category: (category: string | null | undefined) => string;
@@ -118,15 +120,19 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
     setLanguageState((current) => current === normalized ? current : normalized);
   }, [setProfileLanguage]);
 
-  const value = useMemo<LanguageContextValue>(() => ({
-    language,
-    setLanguage,
-    t: (key, params) => translate(language, key, params),
-    category: (categoryValue) => translateCategory(categoryValue, language),
-    date: (valueToFormat, options) => formatDateForLanguage(valueToFormat, language, options),
-    time: (valueToFormat, options) => formatTimeForLanguage(valueToFormat, language, options),
-    relativeTime: (valueToFormat, compact) => formatRelativeTime(valueToFormat, language, compact),
-  }), [language, setLanguage]);
+  const value = useMemo<LanguageContextValue>(() => {
+    const interfaceLanguage = DEFAULT_INTERFACE_LANGUAGE;
+    return {
+      language,
+      interfaceLanguage,
+      setLanguage,
+      t: (key, params) => translate(interfaceLanguage, key, params),
+      category: (categoryValue) => translateCategory(categoryValue, interfaceLanguage),
+      date: (valueToFormat, options) => formatDateForLanguage(valueToFormat, interfaceLanguage, options),
+      time: (valueToFormat, options) => formatTimeForLanguage(valueToFormat, interfaceLanguage, options),
+      relativeTime: (valueToFormat, compact) => formatRelativeTime(valueToFormat, interfaceLanguage, compact),
+    };
+  }, [language, setLanguage]);
 
   return (
     <LanguageContext.Provider value={value}>

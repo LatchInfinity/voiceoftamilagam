@@ -308,7 +308,8 @@
     "articleSaved": "Article saved",
     "commentAdded": "Comment added",
     "copyFailed": "Could not copy link",
-    "linkCopied": "Link copied"
+    "linkCopied": "Link copied",
+    "translationFailed": "Translation is unavailable right now"
   },
   "time": {
     "ago": "ago",

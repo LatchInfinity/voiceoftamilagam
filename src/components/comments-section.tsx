@@ -75,14 +75,18 @@ export default function CommentsSection({ newsId }: { newsId: string }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, targetLanguage }),
       });
-      const data = await response.json().catch(() => ({})) as { text?: string };
-      if (response.ok && data.text) {
+      const data = await response.json().catch(() => ({})) as { text?: string; translated?: boolean };
+      if (response.ok && data.text && data.translated !== false) {
         setCommentTranslation(commentId, targetLanguage, data.text);
+      } else {
+        addToast(t("toasts.translationFailed"), "error");
       }
+    } catch {
+      addToast(t("toasts.translationFailed"), "error");
     } finally {
       setTranslatingId(null);
     }
-  }, [commentTranslations, language, setCommentTranslation]);
+  }, [addToast, commentTranslations, language, setCommentTranslation, t]);
 
   const renderComment = (c: { id: string; username: string; avatar: string; text: string; timestamp: number; likes?: number; likedBy?: string[] }) => {
     const likedBy = c.likedBy ?? [];

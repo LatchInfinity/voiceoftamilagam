@@ -8,6 +8,7 @@ import {
   buildNewsSummary,
   cleanNewsTitle,
   cleanNewsText,
+  isMostlyTamil,
 } from "@/lib/news-text";
 import { getStoredLanguage, type LanguageCode } from "@/lib/i18n";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, SYNC_INTERVAL_MS } from "@/lib/news-config";
@@ -189,6 +190,14 @@ function mapDbArticle(a: ApiNewsArticle): NewsItem {
   const headline = cleanNewsTitle(a.headline || a.title);
   const content = buildNewsContent(a.summary || a.tamilSummary, a.content || "", headline);
   const summary = buildNewsSummary(a.summary || a.tamilSummary, content, headline);
+  const apiEnglishSummary = cleanNewsText(a.englishSummary || "", { maxLength: 520 });
+  const englishSummary = apiEnglishSummary && !isMostlyTamil(apiEnglishSummary)
+    ? apiEnglishSummary
+    : cleanNewsText(buildEnglishSummary({ ...a, headline, summary, content }), { maxLength: 520 });
+  const apiEnglishContent = cleanNewsText(a.englishContent || "", { maxLength: 1200 });
+  const englishContent = apiEnglishContent && !isMostlyTamil(apiEnglishContent)
+    ? apiEnglishContent
+    : englishSummary;
   const topicImage = getArticleTopicImage({
     headline,
     title: a.title,
@@ -206,8 +215,8 @@ function mapDbArticle(a: ApiNewsArticle): NewsItem {
     englishHeadline: cleanNewsTitle(a.englishHeadline || ""),
     summary,
     tamilSummary: summary,
-    englishSummary: cleanNewsText(a.englishSummary || buildEnglishSummary({ ...a, headline, summary, content }), { maxLength: 520 }),
-    englishContent: cleanNewsText(a.englishContent || a.englishSummary || "", { maxLength: 1200 }),
+    englishSummary,
+    englishContent,
     content,
     source: a.source,
     sourceUrl: a.sourceUrl || "",

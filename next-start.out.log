@@ -1,0 +1,15 @@
+
+> kural@0.1.0 start
+> next start
+
+▲ Next.js 16.2.11
+- Local:         http://localhost:3000
+- Network:       http://26.87.180.33:3000
+✓ Ready in 247ms
+[RSS AUTO SYNC] startup_check_scheduled=true
+[DB Migration] Checking schema...
+[DB Migration] Schema is up to date
+[RSS AUTO SYNC] lastSyncCompleted=2026-07-30 04:49:45 action=background_sync thresholdMinutes=10
+[RSS START] reason=startup_auto syncId=1a26e6dd-084d-4108-9f26-bb6b3b604b67 lastSyncCompleted=2026-07-30 04:49:45
+[IMAGE] VERIFY total=0 bad_image=0 bad_ai_image=0
+[RSS COMPLETE] syncId=1a26e6dd-084d-4108-9f26-bb6b3b604b67 articlesAdded=0 articlesSkipped=0 totalFound=0

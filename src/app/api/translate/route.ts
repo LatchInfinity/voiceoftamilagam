@@ -26,6 +26,13 @@ interface TranslateArticleOutput {
   provider: "google" | "local";
 }
 
+interface CommentTranslationOutput {
+  text: string;
+  provider: "google" | "local";
+  translated: boolean;
+  error?: string;
+}
+
 interface GoogleTranslateResponse {
   data?: {
     translations?: { translatedText?: string }[];
@@ -103,6 +110,43 @@ function normalizeGoogleError(raw: string): string {
     if (parsed.error?.message) return parsed.error.message;
   } catch {}
   return raw || "Google Translate failed";
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}
+
+function warnGoogleFallback(context: string, err: unknown): void {
+  console.warn(`[TRANSLATE GOOGLE FALLBACK] ${context}: ${errorMessage(err)}`);
+}
+
+function buildLocalCommentTranslation(
+  commentText: string,
+  targetLanguage: GoogleLanguage,
+  sourceLanguage: GoogleLanguage,
+  error?: string,
+): CommentTranslationOutput {
+  if (sourceLanguage === targetLanguage) {
+    return { text: commentText, provider: "local", translated: true, error };
+  }
+
+  if (targetLanguage === "en") {
+    const [fallback] = buildLocalTranslations([{ id: "comment", summary: commentText, content: commentText }]);
+    const text = fallback?.englishSummary || commentText;
+    return {
+      text,
+      provider: "local",
+      translated: text !== commentText,
+      error,
+    };
+  }
+
+  return {
+    text: commentText,
+    provider: "local",
+    translated: false,
+    error: error || "Google Translate API key is required for English to Tamil translation",
+  };
 }
 
 function chunkTextIndexes(indexes: number[], texts: string[]): number[][] {
@@ -190,23 +234,28 @@ export async function POST(request: NextRequest) {
       const sourceLanguage: GoogleLanguage = isMostlyTamil(commentText) ? "ta" : "en";
 
       if (sourceLanguage === targetLanguage) {
-        return NextResponse.json({ text: commentText, provider: "local" });
+        return NextResponse.json(buildLocalCommentTranslation(commentText, targetLanguage, sourceLanguage));
       }
 
       if (apiKey) {
-        const translated = await translateTextsWithGoogle([commentText], apiKey, sourceLanguage, targetLanguage);
-        return NextResponse.json({
-          text: cleanNewsText(translated[0] || commentText, { maxLength: 1000 }),
-          provider: "google",
-        });
+        try {
+          const translated = await translateTextsWithGoogle([commentText], apiKey, sourceLanguage, targetLanguage);
+          return NextResponse.json({
+            text: cleanNewsText(translated[0] || commentText, { maxLength: 1000 }),
+            provider: "google",
+            translated: true,
+          });
+        } catch (err) {
+          warnGoogleFallback("comment", err);
+          const fallback = buildLocalCommentTranslation(commentText, targetLanguage, sourceLanguage, errorMessage(err));
+          const status = fallback.translated ? 200 : 503;
+          return NextResponse.json(fallback, { status });
+        }
       }
 
-      if (targetLanguage === "ta") {
-        return NextResponse.json({ text: commentText, provider: "local" });
-      }
-
-      const [fallback] = buildLocalTranslations([{ id: "comment", summary: commentText, content: commentText }]);
-      return NextResponse.json({ text: fallback?.englishSummary || commentText, provider: "local" });
+      const fallback = buildLocalCommentTranslation(commentText, targetLanguage, sourceLanguage);
+      const status = fallback.translated ? 200 : 503;
+      return NextResponse.json(fallback, { status });
     }
 
     const articles = Array.isArray(body.articles) ? body.articles.slice(0, MAX_ARTICLES) : [];
@@ -255,9 +304,19 @@ export async function POST(request: NextRequest) {
       }
     });
 
-    const translations = textsToTranslate.length > 0
-      ? await translateTextsWithGoogle(textsToTranslate, apiKey, "ta", "en")
-      : [];
+    let translations: string[];
+    try {
+      translations = textsToTranslate.length > 0
+        ? await translateTextsWithGoogle(textsToTranslate, apiKey, "ta", "en")
+        : [];
+    } catch (err) {
+      warnGoogleFallback("articles", err);
+      return NextResponse.json({
+        articles: buildLocalTranslations(articles),
+        provider: "local",
+        error: errorMessage(err),
+      });
+    }
 
     slots.forEach((slot, index) => {
       const translated = slot.field === "englishHeadline"

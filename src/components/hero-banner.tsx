@@ -5,7 +5,7 @@ import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { getCategoryEmoji } from "@/lib/category-images";
-import { getArticleDisplayText, getArticleHeadlineText, getCategoryDisplayText, type NewsTextLanguage } from "@/lib/news-text";
+import { getArticleDisplayText, getArticleHeadlineText, type NewsTextLanguage } from "@/lib/news-text";
 import { useLanguage } from "@/components/language-provider";
 
 export default function HeroBanner({
@@ -22,11 +22,11 @@ export default function HeroBanner({
   );
   const playNews = useAppStore((s) => s.playNews);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const { t, date } = useLanguage();
+  const { t, date, category: translateCategory } = useLanguage();
   const textLanguage = renderLanguage || language;
   const displayHeadline = hero ? getArticleHeadlineText(hero, textLanguage) : "";
   const displaySummary = hero ? getArticleDisplayText(hero, textLanguage) : "";
-  const displayCategory = hero ? getCategoryDisplayText(hero.category, textLanguage) : "";
+  const displayCategory = hero ? translateCategory(hero.category) : "";
 
   const handlePlay = () => {
     if (!hero) return;

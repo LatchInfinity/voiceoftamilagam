@@ -302,7 +302,7 @@ const PageCard = memo(function PageCard({
   const username = useUserStore(s => s.currentUser?.username || "anonymous");
   const updateDailyTask = useUserStore(s => s.updateDailyTaskProgress);
   const setAudioLanguage = useAudioStore(s => s.setLanguage);
-  const { language, t, category: translateCategory, date, time } = useLanguage();
+  const { language, interfaceLanguage, t, category: translateCategory, date, time } = useLanguage();
 
   const counts = getReactionCounts(article.id);
   const totalReactions = newspaperReactionTypes.reduce((total, reaction) => total + (counts[reaction] || 0), 0);
@@ -432,7 +432,7 @@ const PageCard = memo(function PageCard({
               )}
               <span>{date(article.publishedAt, { day: "numeric", month: "short", year: "numeric" })}</span>
               <span>{time(article.publishedAt)}</span>
-              <span>{readingTimeFor(fullArticle, language)}</span>
+              <span>{readingTimeFor(fullArticle, interfaceLanguage)}</span>
             </div>
 
             <div className="mt-4 overflow-hidden rounded-sm">
@@ -1169,7 +1169,7 @@ function CoverPageComponent({ edition, today, newsData, handleOpen }: {
   newsData: NewsItem[];
   handleOpen: () => void;
 }) {
-  const { language, t, category: translateCategory } = useLanguage();
+  const { language, interfaceLanguage, t, category: translateCategory } = useLanguage();
   const leadArticle = newsData[0];
   const headline = getArticleHeadlineText(leadArticle, language);
   const summary = truncateAtSentence(getArticleDisplayText(leadArticle, language), 170);
@@ -1195,7 +1195,7 @@ function CoverPageComponent({ edition, today, newsData, handleOpen }: {
       />
       <div className="absolute inset-0 flex flex-col" style={{ zIndex: 1 }}>
         <header className="px-10 pb-4 pt-9 text-center">
-          <p className="text-[8px] font-black uppercase tracking-[4px]" style={{ color: edition.accent }}>{edition.labelTa}</p>
+          <p className="text-[8px] font-black uppercase tracking-[4px]" style={{ color: edition.accent }}>{edition.label}</p>
           <h1 className="mt-1 text-6xl font-black leading-none tracking-tight" style={{ color: "#181612", fontFamily: "Georgia, serif", letterSpacing: "-1.5px" }}>Kural</h1>
           <p className="mt-2 text-[10px] font-semibold uppercase tracking-[2px]" style={{ color: "#8b8277" }}>{t("newspaper.aiPowered")}</p>
           <div className="mx-auto mt-3 h-[1.5px] w-28" style={{ background: `linear-gradient(90deg, transparent, ${edition.accent}, transparent)` }} />
@@ -1222,7 +1222,7 @@ function CoverPageComponent({ edition, today, newsData, handleOpen }: {
                 {t("home.breaking")}
               </span>
               <span className="rounded-full bg-black/45 px-2.5 py-1 text-[8px] font-bold text-white">
-                {readingTimeFor(getArticleContentText(leadArticle, language), language)}
+                {readingTimeFor(getArticleContentText(leadArticle, language), interfaceLanguage)}
               </span>
             </div>
           </div>
@@ -1293,7 +1293,7 @@ function FoldedNewspaperComponent({ edition, today, newsData, handleFoldedClick,
           <div className="absolute inset-0 z-1 flex flex-col">
             <div className="px-7 pb-4 pt-7">
               <div className="text-center">
-                <p className="text-[7px] font-black uppercase tracking-[3.2px]" style={{ color: edition.accent }}>{edition.labelTa}</p>
+                <p className="text-[7px] font-black uppercase tracking-[3.2px]" style={{ color: edition.accent }}>{edition.label}</p>
                 <h2 className="mt-1 text-4xl font-black leading-none tracking-tight" style={{ color: "#191713", fontFamily: "Georgia, serif" }}>Kural</h2>
                 <p className="mt-1 text-[8px] font-semibold uppercase tracking-[2px]" style={{ color: "#8b8277" }}>{t("newspaper.aiPowered")}</p>
                 <p className="mt-1 text-[8px] font-medium" style={{ color: "#a1988e" }}>{today}</p>
@@ -1699,14 +1699,14 @@ export default function NewspaperView() {
                 style={{ background: "#ffffff", boxShadow: "0 20px 100px rgba(0,0,0,0.4), 0 8px 32px rgba(0,0,0,0.2)" }}>
                 <PaperTexture />
                 <div className="px-8 pt-8 pb-4 text-center" style={{ zIndex: 1, position: "relative" }}>
-                  <p className="text-[8px] tracking-[4px] uppercase font-medium" style={{ color: edition.accent }}>{edition.labelTa}</p>
+                  <p className="text-[8px] tracking-[4px] uppercase font-medium" style={{ color: edition.accent }}>{edition.label}</p>
                   <h1 className="text-5xl font-black tracking-tight mt-1" style={{ color: "#1a1a1a", fontFamily: "Georgia, serif" }}>Kural</h1>
                   <p className="text-[10px] italic mt-0.5 tracking-[2px] uppercase" style={{ color: "#888" }}>{t("newspaper.aiPowered")}</p>
                   <div className="h-[1.5px] w-16 mx-auto mt-2" style={{ background: edition.accent }} />
                 </div>
                 <div className="absolute bottom-6 left-0 right-0 flex items-center justify-center">
                   <div className="flex items-center gap-2 px-3 py-1.5 text-white text-[9px] font-semibold rounded-sm" style={{ background: edition.accent }}>
-                    {edition.labelTa}
+                    {edition.label}
                   </div>
                 </div>
               </div>
@@ -1791,7 +1791,7 @@ export default function NewspaperView() {
                 {t("newspaper.articles")} {leftArticleNum}–{rightArticleNum}
               </span>
               <span className="text-[7px] font-semibold tracking-[1.5px] uppercase mt-1" style={{ color: `${edition.accent}77` }}>
-                {edition.labelTa}
+                {edition.label}
               </span>
             </div>
 
@@ -1813,7 +1813,7 @@ export default function NewspaperView() {
 
           <div className="z-10 absolute top-5 left-5 flex items-center gap-2">
             <div className="flex items-center gap-1.5 px-3 py-1.5 text-white text-[10px] font-bold rounded-sm" style={{ background: edition.accent }}>
-              {edition.labelTa}
+              {edition.label}
             </div>
             <button
               type="button"
