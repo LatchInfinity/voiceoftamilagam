@@ -1,17 +1,14 @@
 "use client";
 
 import { useCallback, useMemo, useRef } from "react";
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, Clock, ExternalLink, Play, Share2 } from "lucide-react";
+import { AudioLines, ChevronLeft, ChevronRight, Play } from "lucide-react";
+import NewsCardActionsMenu from "@/components/news-card-actions-menu";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
-import { useUserStore } from "@/store/user-store";
-import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText } from "@/lib/news-text";
-import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
+import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText, getCategoryDisplayText } from "@/lib/news-text";
 import { NEWS_PER_CATEGORY } from "@/lib/news-config";
-import { getCategoryGradient } from "@/lib/category-gradients";
 import { useLanguage } from "@/components/language-provider";
-import NewsReactions from "@/components/news-reactions";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -58,59 +55,28 @@ function CategoryStrip({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const playNews = useAppStore((s) => s.playNews);
-  const savedArticles = useAppStore((s) => s.savedArticles);
-  const saveArticle = useAppStore((s) => s.saveArticle);
-  const unsaveArticle = useAppStore((s) => s.unsaveArticle);
-  const addToast = useAppStore((s) => s.addToast);
-  const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
+  const audioArticleId = useAudioStore((s) => s.articleId);
+  const audioCurrentTrack = useAudioStore((s) => s.currentTrack);
+  const audioIsPlaying = useAudioStore((s) => s.isPlaying);
+  const toggleAudio = useAudioStore((s) => s.toggle);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
-  const { language, t, category: translateCategory, date } = useLanguage();
+  const { language, t, category: translateCategory } = useLanguage();
 
   const scroll = (dir: number) => {
     if (!scrollRef.current) return;
     scrollRef.current.scrollBy({ left: dir * 300, behavior: "smooth" });
   };
 
-  const handleListen = (item: NewsItem) => {
-    setAudioLanguage(language);
-    const queued = toQueueItem(item);
-    playNews(queued, 0, [queued]);
-  };
-
-  const handleShare = useCallback(async (item: NewsItem) => {
-    updateDailyTask("share-article", 1);
-    const title = getArticleHeadlineText(item, language);
-    const text = getArticleDisplayText(item, language);
-    const url = item.sourceUrl || (typeof window !== "undefined" ? window.location.href : "");
-
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({ title, text, url });
-        return;
-      } catch (err: unknown) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-      }
-    }
-
-    try {
-      await navigator.clipboard.writeText(url);
-      addToast(t("toasts.linkCopied"));
-    } catch {
-      addToast(t("toasts.copyFailed"), "error");
-    }
-  }, [addToast, language, t, updateDailyTask]);
-
-  const handleSave = useCallback((item: NewsItem) => {
-    if (savedArticles.includes(item.id)) {
-      unsaveArticle(item.id);
-      addToast(t("toasts.articleRemoved"));
+  const handleListen = useCallback((item: NewsItem) => {
+    if (audioArticleId === item.id && audioCurrentTrack) {
+      toggleAudio();
       return;
     }
 
-    saveArticle(item.id);
-    addToast(t("toasts.articleSaved"));
-    updateDailyTask("save-articles", 1);
-  }, [addToast, saveArticle, savedArticles, t, unsaveArticle, updateDailyTask]);
+    setAudioLanguage(language);
+    const queued = toQueueItem(item);
+    playNews(queued, 0, [queued]);
+  }, [audioArticleId, audioCurrentTrack, language, playNews, setAudioLanguage, toggleAudio]);
 
   if (articles.length === 0) return null;
 
@@ -148,100 +114,59 @@ function CategoryStrip({
         className="flex gap-3 overflow-x-auto scrollbar-none pb-2 -mx-4 px-4"
       >
         {articles.map((item) => {
-          const isSaved = savedArticles.includes(item.id);
-          const gradient = getCategoryGradient(item.category);
+          const isCurrentArticle = audioArticleId === item.id && Boolean(audioCurrentTrack);
+          const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, language);
+          const statusLabel = isCurrentArticle
+            ? (audioIsPlaying ? t("common.nowPlaying") : t("common.paused"))
+            : t("audio.audioNews");
+          const playLabel = isCurrentArticle && audioIsPlaying ? t("common.nowPlaying") : t("common.listen");
+          const playAriaLabel = isCurrentArticle && audioIsPlaying ? t("common.pause") : t("common.listen");
+
           return (
-            <div
+            <article
               key={item.id}
-              className="group flex h-[300px] w-[220px] shrink-0 flex-col overflow-hidden rounded-lg border border-border bg-surface transition-all hover:border-accent/20 hover:shadow-sm"
+              className={`kural-news-card kural-desktop-audio-card group flex w-[340px] shrink-0 flex-col overflow-hidden rounded-lg border p-5 transition-all duration-200 ease-out ${isCurrentArticle && audioIsPlaying ? "is-playing" : ""}`}
             >
-              <div
-                className="relative h-[138px] shrink-0 overflow-hidden"
-                style={{ background: gradient.background }}
-              >
-                <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
-                <span
-                  className="absolute left-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
-                  style={{ background: gradient.badge }}
-                >
-                  {translateCategory(item.category)}
-                </span>
-                <span className="absolute right-2 top-2 rounded bg-black/35 px-1.5 py-0.5 text-[8px] font-bold text-white">
-                  {NEWS_NARRATION_DURATION_LABEL}
-                </span>
-                <span
-                  className="absolute bottom-2 left-2 rounded-full bg-white/65 px-2 py-1 text-[9px] font-bold backdrop-blur-sm"
-                  style={{ color: gradient.ink }}
-                >
-                  {icon}
+              <div className="notranslate" translate="no">
+                <span className="kural-desktop-audio-chip">
+                  <span className="kural-desktop-audio-bars" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                  {statusLabel}
                 </span>
               </div>
-              <div className="flex flex-1 flex-col p-3">
-                <h3 className="kural-news-headline min-h-[34px] text-xs font-bold leading-snug text-foreground line-clamp-2">
+
+              <div className="notranslate mt-4 text-[12px] font-black uppercase tracking-[0.14em] text-accent" translate="no">
+                {categoryLabel}
+              </div>
+
+              <h3 className="kural-news-headline mt-3 text-[21px] font-black leading-snug text-foreground transition-colors line-clamp-3 group-hover:text-accent">
                   {getArticleHeadlineText(item, language)}
-                </h3>
-                <div className="mt-2 min-w-0">
-                  <p className="truncate text-[9px] text-foreground-secondary/40">
-                    {item.source}
-                  </p>
-                  <p className="flex items-center gap-1 text-[9px] text-foreground-secondary/30">
-                    <Clock size={8} />
-                    {date(item.publishedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-                  </p>
-                </div>
+              </h3>
 
-                <NewsReactions articleId={item.id} compact className="mt-2" />
+              <p className="kural-news-summary mt-3 text-[15px] leading-6 text-foreground-secondary/80 line-clamp-3">
+                {getArticleDisplayText(item, language)}
+              </p>
 
-                <div className="mt-auto flex items-center justify-between gap-1 border-t border-border-light pt-2">
-                  {item.sourceUrl ? (
-                    <a
-                      href={item.sourceUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                      aria-label={`${t("common.originalSource")}: ${item.source || t("common.news")}`}
-                      title={t("common.originalSource")}
-                    >
-                      <ExternalLink size={12} />
-                    </a>
-                  ) : (
-                    <span className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/20" aria-hidden="true">
-                      <ExternalLink size={12} />
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => { void handleShare(item); }}
-                    className="grid h-7 w-7 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-                    aria-label={t("common.share")}
-                    title={t("common.share")}
-                  >
-                    <Share2 size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSave(item)}
-                    className="grid h-7 w-7 place-items-center rounded-full transition-colors hover:bg-accent/10"
-                    style={{ color: isSaved ? "var(--color-accent)" : "color-mix(in oklab, var(--color-foreground-secondary) 50%, transparent)" }}
-                    aria-label={isSaved ? t("common.saved") : t("common.save")}
-                    title={isSaved ? t("common.saved") : t("common.save")}
-                  >
-                    {isSaved ? <BookmarkCheck size={12} style={{ fill: "var(--color-accent)" }} /> : <Bookmark size={12} />}
-                  </button>
+              <div className="notranslate mt-auto pt-6" translate="no">
+                <div className="flex items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => handleListen(item)}
-                    className="grid h-7 w-7 place-items-center rounded-full bg-red-600 text-white transition-colors hover:bg-red-700"
-                    aria-label={t("common.play")}
-                    title={t("common.listen")}
+                    className="kural-desktop-play-button cursor-pointer"
+                    aria-label={playAriaLabel}
+                    title={playAriaLabel}
                   >
-                    <Play size={11} fill="currentColor" />
+                    {isCurrentArticle && audioIsPlaying ? <AudioLines size={16} /> : <Play size={15} fill="currentColor" />}
+                    {playLabel}
                   </button>
+
+                  <NewsCardActionsMenu item={item} language={language} />
                 </div>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>

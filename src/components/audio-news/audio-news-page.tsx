@@ -2,17 +2,11 @@
 
 import { useCallback, useEffect, useMemo } from "react";
 import {
-  Bookmark,
-  BookmarkCheck,
-  Clock,
-  ExternalLink,
-  Pause,
+  AudioLines,
   Play,
-  Share2,
 } from "lucide-react";
-import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
+import NewsCardActionsMenu from "@/components/news-card-actions-menu";
 import { getCategoryEmoji } from "@/lib/category-images";
-import { getCategoryGradient } from "@/lib/category-gradients";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import {
   getArticleContentText,
@@ -22,12 +16,10 @@ import {
 } from "@/lib/news-text";
 import type { QueueItem } from "@/lib/audio-engine";
 import type { NewsItem } from "@/types";
-import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { useLanguage } from "@/components/language-provider";
-import NewsReactions from "@/components/news-reactions";
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -63,19 +55,12 @@ function newestFirst(items: NewsItem[]): NewsItem[] {
   });
 }
 
-function durationLabel(): string {
-  return NEWS_NARRATION_DURATION_LABEL;
-}
-
 interface AudioNewsCardProps {
   item: NewsItem;
   language: "ta" | "en";
   isCurrent: boolean;
   isPlaying: boolean;
-  isSaved: boolean;
   onPlay: (item: NewsItem) => void;
-  onSave: (item: NewsItem) => void;
-  onShare: (item: NewsItem) => void;
 }
 
 function AudioNewsCard({
@@ -83,102 +68,57 @@ function AudioNewsCard({
   language,
   isCurrent,
   isPlaying,
-  isSaved,
   onPlay,
-  onSave,
-  onShare,
 }: AudioNewsCardProps) {
-  const { t, category: translateCategory, date } = useLanguage();
-  const gradient = getCategoryGradient(item.category);
+  const { t, category: translateCategory } = useLanguage();
   const headline = getArticleHeadlineText(item, language);
-  const source = item.source || t("common.source");
+  const summary = getArticleDisplayText(item, language);
   const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, language);
+  const statusLabel = isCurrent
+    ? (isPlaying ? t("common.nowPlaying") : t("common.paused"))
+    : t("audio.audioNews");
+  const playLabel = isCurrent && isPlaying ? t("common.nowPlaying") : t("common.listen");
+  const playAriaLabel = isCurrent && isPlaying ? t("common.pause") : t("common.listen");
 
   return (
-    <article className="group flex min-h-[374px] flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-sm transition-all hover:border-accent/20 hover:shadow-md">
-      <div
-        className="relative h-[174px] shrink-0 overflow-hidden"
-        style={{ background: gradient.background }}
-      >
-        <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
-        <span
-          className="absolute left-3 top-3 rounded px-2 py-1 text-[9px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
-          style={{ background: gradient.badge }}
-        >
-          {categoryLabel}
-        </span>
-        <span className="absolute right-3 top-3 rounded bg-black/35 px-2 py-1 text-[9px] font-bold text-white">
-          {durationLabel()}
-        </span>
-        <span className="absolute bottom-3 left-3 grid h-8 w-8 place-items-center rounded-full bg-white/70 text-sm shadow-sm backdrop-blur-sm">
-          {getCategoryEmoji(item.category)}
+    <article className={`kural-news-card kural-desktop-audio-card group flex flex-col overflow-hidden rounded-lg border p-5 transition-all duration-200 ease-out ${isCurrent && isPlaying ? "is-playing" : ""}`}>
+      <div className="notranslate" translate="no">
+        <span className="kural-desktop-audio-chip">
+          <span className="kural-desktop-audio-bars" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+          </span>
+          {statusLabel}
         </span>
       </div>
 
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="kural-news-headline min-h-[54px] text-[15px] font-black leading-snug text-foreground line-clamp-2">
-          {headline}
-        </h3>
+      <div className="notranslate mt-4 text-[12px] font-black uppercase tracking-[0.14em] text-accent" translate="no">
+        {categoryLabel}
+      </div>
 
-        <div className="mt-3 space-y-1 text-[10px] font-semibold text-foreground-secondary/40">
-          <p className="truncate">{source}</p>
-          <p className="flex items-center gap-1">
-            <Clock size={10} />
-            {date(item.publishedAt, { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
-          </p>
-        </div>
+      <h3 className="kural-news-headline mt-3 text-[21px] font-black leading-snug text-foreground transition-colors line-clamp-3 group-hover:text-accent">
+        {headline}
+      </h3>
 
-        <NewsReactions articleId={item.id} compact className="mt-3" />
+      <p className="kural-news-summary mt-3 text-[15px] leading-6 text-foreground-secondary/80 line-clamp-3">
+        {summary}
+      </p>
 
-        <div className="mt-auto flex items-center gap-2 border-t border-border-light pt-3">
-          {item.sourceUrl ? (
-            <a
-              href={item.sourceUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="grid h-8 w-8 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-              aria-label={`${t("common.originalSource")}: ${source}`}
-              title={t("common.originalSource")}
-            >
-              <ExternalLink size={13} />
-            </a>
-          ) : (
-            <span className="grid h-8 w-8 place-items-center rounded-full text-foreground-secondary/20" aria-hidden="true">
-              <ExternalLink size={13} />
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => onShare(item)}
-            className="grid h-8 w-8 place-items-center rounded-full text-foreground-secondary/50 transition-colors hover:bg-accent/10 hover:text-accent"
-            aria-label={t("common.share")}
-            title={t("common.share")}
-          >
-            <Share2 size={13} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onSave(item)}
-            className="grid h-8 w-8 place-items-center rounded-full transition-colors hover:bg-accent/10"
-            style={{ color: isSaved ? "var(--color-accent)" : "color-mix(in oklab, var(--color-foreground-secondary) 50%, transparent)" }}
-            aria-label={isSaved ? t("common.saved") : t("common.save")}
-            title={isSaved ? t("common.saved") : t("common.save")}
-          >
-            {isSaved ? <BookmarkCheck size={13} style={{ fill: "var(--color-accent)" }} /> : <Bookmark size={13} />}
-          </button>
-
+      <div className="notranslate mt-auto pt-6" translate="no">
+        <div className="flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={() => onPlay(item)}
-            className="ml-auto grid h-10 w-10 place-items-center rounded-full bg-red-600 text-white shadow-sm transition-colors hover:bg-red-700"
-            aria-label={isCurrent && isPlaying ? t("common.pause") : t("common.play")}
-            title={isCurrent && isPlaying ? t("common.pause") : t("common.listen")}
+            className="kural-desktop-play-button cursor-pointer"
+            aria-label={playAriaLabel}
+            title={playAriaLabel}
           >
-            {isCurrent && isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+            {isCurrent && isPlaying ? <AudioLines size={16} /> : <Play size={15} fill="currentColor" />}
+            {playLabel}
           </button>
+
+          <NewsCardActionsMenu item={item} language={language} />
         </div>
       </div>
     </article>
@@ -194,11 +134,6 @@ export default function AudioNewsPage() {
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
   const setPreviewMode = useAudioStore((s) => s.setPreviewMode);
   const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
-  const savedArticles = useAppStore((s) => s.savedArticles);
-  const saveArticle = useAppStore((s) => s.saveArticle);
-  const unsaveArticle = useAppStore((s) => s.unsaveArticle);
-  const addToast = useAppStore((s) => s.addToast);
-  const updateDailyTask = useUserStore((s) => s.updateDailyTaskProgress);
   const trackReading = useUserStore((s) => s.trackReading);
   const { language, t, category: translateCategory } = useLanguage();
 
@@ -238,41 +173,6 @@ export default function AudioNewsPage() {
       openPopup: false,
     });
   }, [audioItems, currentTrack?.articleId, language, setAudioLanguage, setPopupOpen, setPreviewMode, setTrack, toggle, trackReading]);
-
-  const handleSave = useCallback((item: NewsItem) => {
-    if (savedArticles.includes(item.id)) {
-      unsaveArticle(item.id);
-      addToast(t("toasts.articleRemoved"));
-      return;
-    }
-
-    saveArticle(item.id);
-    addToast(t("toasts.articleSaved"));
-    updateDailyTask("save-articles", 1);
-  }, [addToast, saveArticle, savedArticles, t, unsaveArticle, updateDailyTask]);
-
-  const handleShare = useCallback(async (item: NewsItem) => {
-    updateDailyTask("share-article", 1);
-    const title = getArticleHeadlineText(item, language);
-    const text = getArticleDisplayText(item, language);
-    const url = item.sourceUrl || (typeof window !== "undefined" ? window.location.href : "");
-
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({ title, text, url });
-        return;
-      } catch (err: unknown) {
-        if (err instanceof DOMException && err.name === "AbortError") return;
-      }
-    }
-
-    try {
-      await navigator.clipboard.writeText(url);
-      addToast(t("toasts.linkCopied"));
-    } catch {
-      addToast(t("toasts.copyFailed"), "error");
-    }
-  }, [addToast, language, t, updateDailyTask]);
 
   if (audioItems.length === 0) {
     return (
@@ -316,10 +216,7 @@ export default function AudioNewsPage() {
                       language={language}
                       isCurrent={isCurrent}
                       isPlaying={isCurrent && isPlaying}
-                      isSaved={savedArticles.includes(item.id)}
                       onPlay={playArticle}
-                      onSave={handleSave}
-                      onShare={(article) => { void handleShare(article); }}
                     />
                   );
                 })}
