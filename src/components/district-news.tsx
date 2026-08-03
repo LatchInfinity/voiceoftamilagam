@@ -33,7 +33,7 @@ export default function DistrictNews({
   const { t } = useLanguage();
 
   useEffect(() => {
-    fetch(`/api/news?district=${encodeURIComponent(selectedDistrict)}&limit=${NEWS_PER_CATEGORY}&retention=active&lang=${language}`)
+    fetch(`/api/news?district=${encodeURIComponent(selectedDistrict)}&limit=${NEWS_PER_CATEGORY}&retention=active&lang=${language}&_=${Date.now()}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (data.articles) setArticles(data.articles);

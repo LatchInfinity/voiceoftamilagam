@@ -10,6 +10,13 @@ import { newsData } from "@/lib/news";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  "Pragma": "no-cache",
+  "Expires": "0",
+};
 
 export async function GET(request: NextRequest) {
   try {
@@ -62,12 +69,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         articles: fallbackArticles,
         total: fallbackArticles.length,
-      });
+      }, { headers: NO_STORE_HEADERS });
     }
 
-    return NextResponse.json({ articles, total: articles.length });
+    return NextResponse.json({ articles, total: articles.length }, { headers: NO_STORE_HEADERS });
   } catch (err: unknown) {
     console.error("[API Latest] Error:", errorStack(err));
-    return NextResponse.json({ articles: [], total: 0 });
+    return NextResponse.json({ articles: [], total: 0 }, { headers: NO_STORE_HEADERS });
   }
 }

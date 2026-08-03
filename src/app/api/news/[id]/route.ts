@@ -8,6 +8,13 @@ import { newsData } from "@/lib/news";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  "Pragma": "no-cache",
+  "Expires": "0",
+};
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -33,27 +40,30 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   if (!row) {
     const fallback = newsData.find((item) => item.id === id);
     if (fallback) {
-      return NextResponse.json(localizeStaticNewsItem(fallback, language));
+      return NextResponse.json(localizeStaticNewsItem(fallback, language), { headers: NO_STORE_HEADERS });
     }
-    return NextResponse.json({ error: "Article not found" }, { status: 404 });
+    return NextResponse.json({ error: "Article not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }
 
   const mapped = mapArticleRow(row, { language });
   if (!isDisplayableNewsItem(mapped)) {
     const fallback = newsData.find((item) => item.id === id);
     if (fallback) {
-      return NextResponse.json(localizeStaticNewsItem(fallback, language));
+      return NextResponse.json(localizeStaticNewsItem(fallback, language), { headers: NO_STORE_HEADERS });
     }
-    return NextResponse.json({ error: "Article not found" }, { status: 404 });
+    return NextResponse.json({ error: "Article not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }
 
-  return NextResponse.json(mapped);
+  return NextResponse.json(mapped, { headers: NO_STORE_HEADERS });
   } catch (err: unknown) {
     console.error("[API NEWS ERROR]", {
       route: "/api/news/[id]",
       message: errorMessage(err),
       stack: errorStack(err),
     });
-    return NextResponse.json({ error: "Internal Server Error", message: errorMessage(err) }, { status: 500 });
+    return NextResponse.json(
+      { error: "Internal Server Error", message: errorMessage(err) },
+      { status: 500, headers: NO_STORE_HEADERS },
+    );
   }
 }

@@ -21,7 +21,7 @@ export default function TrendingSection({
   const { t } = useLanguage();
 
   useEffect(() => {
-    fetch(`/api/news/trending?limit=6&lang=${language}`)
+    fetch(`/api/news/trending?limit=6&lang=${language}&_=${Date.now()}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((data) => {
         if (data.articles) setArticles(data.articles);

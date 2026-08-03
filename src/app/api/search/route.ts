@@ -8,6 +8,13 @@ import { isDisplayableNewsItem } from "@/lib/news-policy";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "no-store, no-cache, must-revalidate",
+  "Pragma": "no-cache",
+  "Expires": "0",
+};
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,7 +25,7 @@ export async function GET(request: NextRequest) {
     const limit = Math.min(50, parseInt(url.searchParams.get("limit") || "20", 10));
 
     if (!q.trim()) {
-      return NextResponse.json({ articles: [], query: q });
+      return NextResponse.json({ articles: [], query: q }, { headers: NO_STORE_HEADERS });
     }
 
     const searchTerm = `%${q}%`;
@@ -59,9 +66,9 @@ export async function GET(request: NextRequest) {
       }),
     })).filter(isDisplayableNewsItem);
 
-    return NextResponse.json({ articles, query: q, total: articles.length });
+    return NextResponse.json({ articles, query: q, total: articles.length }, { headers: NO_STORE_HEADERS });
   } catch (err: unknown) {
     console.error("[API Search] Error:", errorStack(err));
-    return NextResponse.json({ articles: [], query: "", total: 0 });
+    return NextResponse.json({ articles: [], query: "", total: 0 }, { headers: NO_STORE_HEADERS });
   }
 }
