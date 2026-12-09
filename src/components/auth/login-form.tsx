@@ -15,6 +15,7 @@ import {
   normalizeMobileNumber,
 } from "@/lib/auth/validation";
 import { useUserStore } from "@/store/user-store";
+import type { DemoCredentials } from "@/lib/auth/demo";
 
 type AuthMode = "signin" | "signup";
 type AuthStep = "form" | "otp";
@@ -74,8 +75,7 @@ function ValidatedField({
   );
 }
 
-export default function LoginForm() {
-  const demo = useUserStore((s) => s.demoCredentials);
+export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
   const requestOtp = useUserStore((s) => s.requestOtp);
   const verifyOtp = useUserStore((s) => s.verifyOtp);
   const { language, setLanguage, t } = useLanguage();

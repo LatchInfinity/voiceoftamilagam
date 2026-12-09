@@ -18,7 +18,7 @@ import {
 } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
 import { createDummyUser, setDummyAuthCookies } from "@/lib/auth/dummy-session";
-import { DEMO_CREDENTIALS, DEMO_EMAIL, isDummyAuthEnabled } from "@/lib/auth/demo";
+import { DEMO_CREDENTIALS, DEMO_EMAIL, isDemoOtpRequest, isDummyAuthEnabled } from "@/lib/auth/demo";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 import { hashPassword } from "@/lib/auth/password";
 
@@ -134,7 +134,7 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
 }
 
 async function signInDemoReader(request: NextRequest, body: VerifyOtpBody, otp: string) {
-  if (getPurpose(body) !== "LOGIN" || normalizeMobileNumber(body.mobileNumber) !== DEMO_CREDENTIALS.mobileNumber || otp !== DEMO_CREDENTIALS.otp) {
+  if (!isDemoOtpRequest(getPurpose(body), body.mobileNumber) || otp !== DEMO_CREDENTIALS.otp) {
     throw new AuthError("Invalid demo credentials", 401);
   }
   if (!checkRateLimit(`demo-login:${getRequestIp(request)}`, 60, 15 * 60 * 1000)) {

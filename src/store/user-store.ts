@@ -34,13 +34,7 @@ interface PublicUser {
   createdAt?: number;
 }
 
-interface DemoCredentials {
-  mobileNumber: string;
-  otp: string;
-}
-
 interface AuthResponse {
-  demoCredentials?: DemoCredentials;
   success?: boolean;
   error?: string;
   message?: string;
@@ -124,7 +118,6 @@ function normalizeUser(user: PublicUser): UserProfile {
 }
 
 interface UserState {
-  demoCredentials: DemoCredentials | null;
   currentUser: UserProfile | null;
   users: UserProfile[];
   isAuthenticated: boolean;
@@ -172,7 +165,6 @@ export const useUserStore = create<UserState>()((set, get) => ({
   users: [],
   isAuthenticated: false,
   sessionChecked: false,
-  demoCredentials: null,
 
   requestOtp: async (input) => {
     try {
@@ -222,13 +214,12 @@ export const useUserStore = create<UserState>()((set, get) => ({
         cache: "no-store",
       });
       const data = await response.json().catch(() => ({})) as AuthResponse;
-      const demoCredentials = data.demoCredentials || null;
       if (!response.ok || !data.user) {
-        set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true, demoCredentials });
+        set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });
         return null;
       }
       const user = normalizeUser(data.user);
-      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true, demoCredentials });
+      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true });
       return user;
     } catch {
       set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });

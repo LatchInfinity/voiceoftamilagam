@@ -3,13 +3,14 @@
 import { useState, useEffect, useRef } from "react";
 import { useUserStore, bootstrapAuth } from "@/store/user-store";
 import { useAppStore } from "@/store/app-store";
-import LoginForm from "@/components/auth/login-form";
 import KuralLoadingScreen from "@/components/kural-loading-screen";
 
 export default function AuthGuard({
   children,
+  signedOut,
 }: {
   children: React.ReactNode;
+  signedOut: React.ReactNode;
 }) {
   const isAuthenticated = useUserStore((s) => s.isAuthenticated);
   const currentUser = useUserStore((s) => s.currentUser);
@@ -65,21 +66,10 @@ export default function AuthGuard({
     return () => window.clearTimeout(timer);
   }, [checkingSession]);
 
-  if (checkingSession || loaderVisible) {
-    return (
-      <>
-        {!checkingSession && isAuthenticated && currentUser ? children : null}
-        {!checkingSession && (!isAuthenticated || !currentUser) ? (
-          <LoginForm />
-        ) : null}
-        <KuralLoadingScreen exiting={!checkingSession} />
-      </>
-    );
-  }
-
-  if (isAuthenticated && currentUser) {
-    return <>{children}</>;
-  }
-
-  return <LoginForm />;
+  return (
+    <>
+      {!checkingSession && (isAuthenticated && currentUser ? children : signedOut)}
+      {(checkingSession || loaderVisible) && <KuralLoadingScreen exiting={!checkingSession} />}
+    </>
+  );
 }

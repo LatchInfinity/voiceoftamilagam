@@ -22,7 +22,7 @@ import {
   normalizeEmail,
   normalizeMobileNumber,
 } from "@/lib/auth/validation";
-import { DEMO_CREDENTIALS, isDummyAuthEnabled } from "@/lib/auth/demo";
+import { isDemoOtpRequest, isDummyAuthEnabled } from "@/lib/auth/demo";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({})) as RequestOtpBody;
     const purpose = getPurpose(body);
     if (isDummyAuthEnabled()) {
-      if (purpose !== "LOGIN" || normalizeMobileNumber(body.mobileNumber) !== DEMO_CREDENTIALS.mobileNumber) {
+      if (!isDemoOtpRequest(purpose, body.mobileNumber)) {
         return NextResponse.json({ success: false, error: "Use the demo mobile number" }, { status: 400, headers: noStoreHeaders() });
       }
       return NextResponse.json({ success: true, dummy: true }, { headers: noStoreHeaders() });

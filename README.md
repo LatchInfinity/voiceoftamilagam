@@ -19,6 +19,7 @@ npm ci
 npm run typecheck
 npm run lint
 npm run build
+node --test tests/demo-otp.test.mjs
 npm run dev
 ```
 
@@ -28,7 +29,7 @@ Open `http://localhost:3000`. The local development server opens in demo mode. C
 
 For production, configure `DATABASE_URL`, an `AUTH_SECRET` of at least 32 characters, and `CRON_SECRET`. Apply the included PostgreSQL migrations with `npm run db:migrate` before starting the new version. The reader-storage migration signs out existing mobile accounts so readers can verify their number again.
 
-This edition uses demo sign-in by default, including hosted builds. For a hosted demo, configure a private `AUTH_SECRET` of at least 32 characters to sign reader sessions. With PostgreSQL configured, demo visitors share a dedicated sample reader and its activity. Without PostgreSQL, local demo sign-in uses a signed cookie.
+Local and hosted builds use demo sign-in by default. The demo number and code open a sample reader whose session lives in a signed cookie. You can configure a private `AUTH_SECRET` of at least 32 characters to sign demo sessions.
 
 Set `KURAL_DUMMY_AUTH=false` to use real reader accounts. Live mobile sign-in uses a WhatsApp-enabled Twilio Verify service with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` configured on the server.
 
