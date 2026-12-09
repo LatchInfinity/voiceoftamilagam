@@ -4,6 +4,7 @@ import { getDbInstance } from "@/lib/db";
 import { jsonError, requireSameOrigin } from "@/lib/auth/http";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { getRequestIp } from "@/lib/auth/session";
+import { isFeedStoreUnavailableError, sharedFeedReady } from "@/lib/feed-reader";
 
 export const runtime = "nodejs";
 
@@ -49,9 +50,16 @@ export async function POST(request: NextRequest) {
   const col = colMap[action];
   const delta = action === "unsave" ? -1 : 1;
 
-  if (process.env.VERCEL) {
-    await getPrisma().$executeRawUnsafe(`UPDATE news SET ${col} = GREATEST(0, ${col} + $1::integer) WHERE id = $2`, delta, articleId);
-    return NextResponse.json({ success: true });
+  // Count in the store the feed is read from: PostgreSQL when it is ready, else SQLite (as reads do
+  // for a request whose PostgreSQL query fails because the store is unavailable).
+  if (await sharedFeedReady()) {
+    try {
+      await getPrisma().$executeRawUnsafe(`UPDATE news SET ${col} = GREATEST(0, ${col} + $1::integer) WHERE id = $2`, delta, articleId);
+      return NextResponse.json({ success: true });
+    } catch (err: unknown) {
+      if (!isFeedStoreUnavailableError(err)) throw err;
+      console.error("[NEWS INTERACT] PostgreSQL unavailable, counting in SQLite:", err instanceof Error ? err.message : String(err));
+    }
   }
   getDbInstance().prepare(`UPDATE articles SET ${col} = MAX(0, ${col} + ?), updated_at = datetime('now') WHERE id = ?`).run(delta, articleId);
 

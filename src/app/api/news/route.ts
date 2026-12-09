@@ -6,10 +6,13 @@ import { balanceSources } from "@/lib/rss/balancer";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsCategory, isDisplayableNewsItem } from "@/lib/news-policy";
 import { ensureTamilRows } from "@/lib/tamil-on-read";
+import { requestFeedSyncAfterResponse } from "@/lib/rss/request-sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+// Leaves time for the feed sync that a Vercel request may start after its response (after()).
+export const maxDuration = 120;
 
 const SORT_OPTIONS = {
   published_at: "published_at DESC",
@@ -50,6 +53,8 @@ function getFallbackPagination(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
+  // Vercel only: refill an empty or stale feed in the background (no-op on local servers).
+  requestFeedSyncAfterResponse();
   try {
 
   const url = new URL(request.url);

@@ -1,5 +1,5 @@
 import { getDbInstance } from "@/lib/db";
-import { usesSharedFeed } from "@/lib/feed-reader";
+import { sharedFeedReady } from "@/lib/feed-reader";
 import { isMostlyTamil, isPredominantlyTamil } from "@/lib/news-text";
 import { hasMachineTranslation, translateArticleToTamil } from "@/lib/news-translation";
 import { storeTamilTranslation } from "@/lib/rss/content-backfill";
@@ -79,9 +79,12 @@ function translateRow(row: TranslatableRow): Promise<void> {
   return task;
 }
 
-/** Make sure rows served to the Tamil view carry Tamil text. Mutates and returns the rows. */
+/**
+ * Make sure rows served to the Tamil view carry Tamil text. Mutates and returns the rows.
+ * Translations are saved to SQLite, so this is skipped while the feed is read from PostgreSQL.
+ */
 export async function ensureTamilRows<T extends TranslatableRow>(rows: T[], language: string | undefined): Promise<T[]> {
-  if ((language || "ta") !== "ta" || usesSharedFeed() || !hasMachineTranslation()) return rows;
+  if ((language || "ta") !== "ta" || !hasMachineTranslation() || await sharedFeedReady()) return rows;
 
   const pending = rows.filter(needsTamil).slice(0, MAX_PER_REQUEST);
   if (pending.length === 0) return rows;

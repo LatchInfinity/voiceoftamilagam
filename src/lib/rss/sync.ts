@@ -13,6 +13,7 @@ import { backfillStoredArticleText } from "./content-backfill";
 import { isMostlyTamil } from "@/lib/news-text";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { ensurePermanentNews } from "@/lib/permanent-news";
+import { sharedFeedReady } from "@/lib/feed-reader";
 
 /** Pick the editorial illustration that matches this specific story at ingest time. */
 function articleIllustration(article: ParsedArticle, category: string, retention: string): { url: string; prompt: string } {
@@ -114,12 +115,18 @@ function articleOrigin(article: ParsedArticle, feed: RSSSourceConfig) {
   };
 }
 
-async function persistArticlePermanently(articleId: string): Promise<void> {
-  if (!isPrismaConfigured() && !process.env.VERCEL) return;
+/**
+ * `shared` is sharedFeedReady() for the running sync: the PostgreSQL feed is the store readers
+ * see, so an article that cannot be saved there is removed and the error counts against the
+ * source. Without it, on Vercel the article lives only in the instance's /tmp SQLite file, and
+ * local servers copy it to PostgreSQL when one is configured, best effort.
+ */
+async function persistArticlePermanently(articleId: string, shared: boolean): Promise<void> {
+  if (!shared && (process.env.VERCEL || !isPrismaConfigured())) return;
   try {
     await ensurePermanentNews(getPrisma(), articleId);
   } catch (err: unknown) {
-    if (process.env.VERCEL) {
+    if (shared) {
       getDbInstance().prepare("DELETE FROM articles WHERE id = ?").run(articleId);
       throw err;
     }
@@ -130,8 +137,8 @@ async function persistArticlePermanently(articleId: string): Promise<void> {
   }
 }
 
-async function isStoredInSharedFeed(url: string, hash: string): Promise<boolean> {
-  if (!process.env.VERCEL) return false;
+async function isStoredInSharedFeed(url: string, hash: string, shared: boolean): Promise<boolean> {
+  if (!shared) return false;
   return Boolean(await getPrisma().news.findUnique({
     where: url ? { sourceUrl: url } : { id: hash }, select: { id: true },
   }));
@@ -474,11 +481,11 @@ export function hasRecentSuccessfulRssSync(maxAgeMs = RSS_AUTO_SYNC_MIN_INTERVAL
   return hasFreshSuccessfulSync(db, maxAgeMs);
 }
 
-async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
+async function runSyncPipeline(syncId: string, shared: boolean): Promise<RssSyncResult> {
   ensureSchema();
   const db = getDbInstance();
   seedSources(db);
-  if (process.env.VERCEL) {
+  if (shared) {
     const settings = await getPrisma().feedSetting.findMany();
     const update = db.prepare("UPDATE rss_sources SET active = ? WHERE id = ?");
     for (const setting of settings) update.run(Number(setting.active), setting.id);
@@ -548,7 +555,7 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
 
         const sourceGuid = article.guid || "";
         const hash = contentHash(article);
-        if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash)) {
+        if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash, shared)) {
           console.log("Duplicate Article (content_hash)", article.title);
           articlesDuplicate++;
           continue;
@@ -665,7 +672,7 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           retention,
         });
         if (inserted) {
-          await persistArticlePermanently(articleId);
+          await persistArticlePermanently(articleId, shared);
           articlesNew++;
           totalNew++;
           console.log(`[IMAGE] SAVE id=${articleId} title="${article.title.slice(0, 60)}" category=${filterResult.category} status=SUCCESS`);
@@ -764,7 +771,9 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
 }
 
 export async function syncAllFeeds(options: SyncAllFeedsOptions = {}): Promise<RssSyncResult> {
-  if (!process.env.VERCEL) return syncLocalFeeds(options);
+  // Without a ready PostgreSQL feed (local servers, or Vercel without DATABASE_URL or the
+  // reader_storage migration) the feed is this instance's SQLite file, guarded by its sync_logs lock.
+  if (!(await sharedFeedReady())) return syncLocalFeeds(options, false);
   const prisma = getPrisma();
   const token = generateId();
   const cutoff = new Date(Date.now() - RSS_AUTO_SYNC_MIN_INTERVAL_MS);
@@ -783,7 +792,7 @@ export async function syncAllFeeds(options: SyncAllFeedsOptions = {}): Promise<R
   }
   let lastSuccessAt: Date | null | undefined;
   try {
-    const result = await syncLocalFeeds({ ...options, skipIfFresh: false });
+    const result = await syncLocalFeeds({ ...options, skipIfFresh: false }, true);
     if (result.status === "success") lastSuccessAt = new Date();
     return result;
   } catch (error) {
@@ -795,7 +804,7 @@ export async function syncAllFeeds(options: SyncAllFeedsOptions = {}): Promise<R
   }
 }
 
-async function syncLocalFeeds(options: SyncAllFeedsOptions): Promise<RssSyncResult> {
+async function syncLocalFeeds(options: SyncAllFeedsOptions, shared: boolean): Promise<RssSyncResult> {
   ensureSchema();
   const db = getDbInstance();
   const reason = options.reason || "manual";
@@ -820,7 +829,7 @@ async function syncLocalFeeds(options: SyncAllFeedsOptions): Promise<RssSyncResu
   const syncId = lock.syncId;
   console.log(`[RSS START] reason=${reason} syncId=${syncId} lastSyncCompleted=${metadata.lastSyncCompleted || "never"}`);
 
-  activeSyncPromise = runSyncPipeline(syncId)
+  activeSyncPromise = runSyncPipeline(syncId, shared)
     .catch((err: unknown) => {
       const message = errorMessage(err);
       const failureDb = getDbInstance();
@@ -845,6 +854,7 @@ async function syncLocalFeeds(options: SyncAllFeedsOptions): Promise<RssSyncResu
 export async function syncSingleSource(source: RSSSourceConfig): Promise<{
   status: string; articlesNew: number; articlesFound: number; articlesFiltered: number; videosBackfilled: number; error: string | null;
 }> {
+  const shared = await sharedFeedReady();
   ensureSchema();
   const db = getDbInstance();
   const sourceSyncId = generateId();
@@ -886,7 +896,7 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
 
       const sourceGuid = article.guid || "";
       const hash = contentHash(article);
-      if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash)) {
+      if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash, shared)) {
         console.log("Duplicate Article (content_hash)", article.title);
         articlesDuplicate++; continue;
       }
@@ -986,7 +996,7 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         retention,
       });
       if (inserted) {
-        await persistArticlePermanently(articleId);
+        await persistArticlePermanently(articleId, shared);
         articlesNew++;
         console.log(`[IMAGE] SAVE id=${articleId} title="${article.title.slice(0, 60)}" category=${filterResult.category} status=SUCCESS`);
       } else {
