@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         authenticateDummyRequest(request);
         return NextResponse.json({

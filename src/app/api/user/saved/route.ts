@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         authenticateDummyRequest(request);
         return NextResponse.json({ success: true, savedArticles: [] }, { headers: noStoreHeaders() });
@@ -35,7 +35,7 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         authenticateDummyRequest(request, { requireCsrf: true });
         const body = await request.json().catch(() => ({})) as { articleId?: unknown };
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     requireSameOrigin(request);
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         authenticateDummyRequest(request, { requireCsrf: true });
         const body = await request.json().catch(() => ({})) as { articleId?: unknown };

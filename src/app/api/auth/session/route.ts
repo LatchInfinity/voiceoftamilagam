@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   const demoCredentials = isDummyAuthEnabled() ? DEMO_CREDENTIALS : undefined;
-  if (!isPrismaConfigured()) {
+  // Demo mode always uses the cookie-only session, whether or not DATABASE_URL is set.
+  if (isDummyAuthEnabled() || !isPrismaConfigured()) {
     if (isDummyAuthEnabled()) {
       const user = getDummyAuthUser(request);
       return NextResponse.json(

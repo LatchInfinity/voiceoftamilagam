@@ -2,9 +2,9 @@ import crypto from "crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 import { base64UrlJson, hmac, parseBase64UrlJson, randomToken, timingSafeEqual } from "@/lib/auth/crypto";
-import { AuthError, getAuthSecret } from "@/lib/auth/session";
+import { AuthError } from "@/lib/auth/session";
 import { DEMO_CREDENTIALS, DEMO_EMAIL, isDummyAuthEnabled } from "./demo";
-import { normalizeProfileImage } from "./validation";
+import { normalizeName, normalizeProfileImage } from "./validation";
 
 export { isDummyAuthEnabled };
 
@@ -39,17 +39,28 @@ function dummyUserId(email: string): string {
   return `dummy-${crypto.createHash("sha256").update(email).digest("hex").slice(0, 18)}`;
 }
 
+// Public on purpose: a cookie signed with this key can only ever be the public demo reader
+// (getDummyAuthUser accepts nothing else), so the demo works without AUTH_SECRET or Postgres.
+const PUBLIC_DEMO_COOKIE_KEY = "kural-public-demo-cookie";
+
+function dummySecret(): string {
+  const secret = process.env.AUTH_SECRET || process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
+  // Derived key: never the raw AUTH_SECRET that signs reader JWTs and CSRF hashes.
+  return hmac("kural-dummy-session-v1", secret && secret.length >= 32 ? secret : PUBLIC_DEMO_COOKIE_KEY);
+}
+
 function signDummyPayload(payload: DummyPayload): string {
   const body = base64UrlJson(payload);
-  const signature = hmac(body, getAuthSecret());
+  const signature = hmac(body, dummySecret());
   return `${body}.${signature}`;
 }
 
 function verifyDummyToken(token: string): DummyPayload | null {
   const [body, signature] = token.split(".");
-  if (!body || !signature || !timingSafeEqual(signature, hmac(body, getAuthSecret()))) return null;
+  if (!body || !signature || !timingSafeEqual(signature, hmac(body, dummySecret()))) return null;
   const payload = parseBase64UrlJson<DummyPayload>(body);
-  if (!payload || !payload.email || !payload.id || payload.exp * 1000 <= Date.now()) return null;
+  // `!(exp > now)` also rejects a missing or non-numeric exp (NaN).
+  if (!payload || !payload.email || !payload.id || !(Number(payload.exp) * 1000 > Date.now())) return null;
   return payload;
 }
 
@@ -117,10 +128,22 @@ export function setDummyAuthCookies(
 }
 
 export function getDummyAuthUser(request: NextRequest) {
+  if (!isDummyAuthEnabled()) return null;
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value || "";
   const payload = token ? verifyDummyToken(token) : null;
-  if (!isDummyAuthEnabled() || payload?.email !== DEMO_EMAIL || payload.mobileNumber !== DEMO_CREDENTIALS.mobileNumber) return null;
-  return createDummyUser(payload.email, payload.name, payload.preferredLanguage, payload.createdAt, payload.mobileNumber || "", payload.dateOfBirth || "", normalizeProfileImage(payload.profileImage));
+  if (payload?.email !== DEMO_EMAIL || payload.mobileNumber !== DEMO_CREDENTIALS.mobileNumber) return null;
+  // The signing key may be public, so every field a forger controls is pinned or normalized:
+  // the result can only ever be the public demo reader with a bounded name and image.
+  const createdAt = Number(payload.createdAt);
+  return createDummyUser(
+    DEMO_EMAIL,
+    normalizeName(payload.name, DEMO_EMAIL),
+    payload.preferredLanguage === "en" ? "en" : "ta",
+    Number.isFinite(createdAt) && createdAt > 0 ? Math.min(createdAt, Date.now()) : Date.now(),
+    DEMO_CREDENTIALS.mobileNumber,
+    "",
+    normalizeProfileImage(payload.profileImage),
+  );
 }
 
 export function authenticateDummyRequest(request: NextRequest, options: { requireCsrf?: boolean } = {}) {

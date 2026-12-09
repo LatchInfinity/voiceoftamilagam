@@ -28,7 +28,7 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         authenticateDummyRequest(request, { requireCsrf: true });
         return NextResponse.json({ success: true }, { headers: noStoreHeaders() });

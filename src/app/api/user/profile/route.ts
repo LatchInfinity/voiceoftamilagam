@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         const user = authenticateDummyRequest(request);
         return NextResponse.json({ success: true, user }, { headers: noStoreHeaders() });
@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
 export async function PATCH(request: NextRequest) {
   try {
     requireSameOrigin(request);
-    if (!isPrismaConfigured()) {
+    if (isDummyAuthEnabled() || !isPrismaConfigured()) {
       if (isDummyAuthEnabled()) {
         const user = authenticateDummyRequest(request, { requireCsrf: true });
         const body = await request.json().catch(() => ({})) as {
@@ -44,7 +44,7 @@ export async function PATCH(request: NextRequest) {
         if ("profileImage" in body) updatedUser.profileImage = normalizeProfileImage(body.profileImage);
         if (isLanguagePreference(body.preferredLanguage)) updatedUser.language = body.preferredLanguage;
         const response = NextResponse.json({ success: true, user: updatedUser }, { headers: noStoreHeaders() });
-        // There is no database in this mode, so the signed session cookie is where these changes persist.
+        // Demo mode stores nothing server-side, so the signed session cookie is where these changes persist.
         setDummyAuthCookies(response, updatedUser, request);
         return response;
       }

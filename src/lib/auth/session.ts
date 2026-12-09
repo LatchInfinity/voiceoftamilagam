@@ -175,7 +175,9 @@ export async function authenticateRequest(
   if (!token) throw new AuthError("Not authenticated");
 
   const payload = verifyJwt(token);
-  if (!payload || (payload.sub === DEMO_READER_ID) !== isDummyAuthEnabled()) throw new AuthError("Invalid session");
+  // Only real reader accounts authenticate here. Demo mode uses the cookie-only session
+  // (dummy-session.ts), so a JWT is never valid then, nor the retired shared demo row.
+  if (!payload || payload.sub === DEMO_READER_ID || isDummyAuthEnabled()) throw new AuthError("Invalid session");
 
   const session = await prisma.userSession.findUnique({ where: { id: payload.sid } });
   if (!session || session.revokedAt || session.expiresAt <= new Date()) {

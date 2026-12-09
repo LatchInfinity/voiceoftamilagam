@@ -18,7 +18,7 @@ import {
 } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
 import { createDummyUser, setDummyAuthCookies } from "@/lib/auth/dummy-session";
-import { DEMO_CREDENTIALS, DEMO_EMAIL, DEMO_READER_ID, isDummyAuthEnabled } from "@/lib/auth/demo";
+import { DEMO_CREDENTIALS, DEMO_EMAIL, isDummyAuthEnabled } from "@/lib/auth/demo";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 import { hashPassword } from "@/lib/auth/password";
 
@@ -141,25 +141,10 @@ async function signInDemoReader(request: NextRequest, body: VerifyOtpBody, otp: 
     throw new AuthError("Too many login attempts. Please try again later.", 429);
   }
   const language = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
-  if (!isPrismaConfigured()) {
-    const user = createDummyUser(DEMO_EMAIL, "Demo Reader", language, Date.now(), DEMO_CREDENTIALS.mobileNumber);
-    const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
-    setDummyAuthCookies(response, user, request);
-    return response;
-  }
-
-  const prisma = getPrisma();
-  const user = await prisma.user.upsert({
-    where: { id: DEMO_READER_ID },
-    create: { id: DEMO_READER_ID, email: DEMO_EMAIL, name: "Demo Reader", preferredLanguage: language, emailVerified: true },
-    update: { lastLogin: new Date() },
-  });
-  if (user.blocked || !user.emailVerified || user.role !== "USER" || user.email !== DEMO_EMAIL) {
-    throw new AuthError("Demo account unavailable", 403);
-  }
-  const session = await createAuthSession(prisma, user, request);
-  const response = NextResponse.json({ success: true, dummy: true, user: toPublicUser(user) }, { headers: noStoreHeaders() });
-  setAuthCookies(response, session.token, session.csrfToken, request);
+  // Demo mode is cookie-only everywhere: no database row, no Prisma session.
+  const user = createDummyUser(DEMO_EMAIL, "Demo Reader", language, Date.now(), DEMO_CREDENTIALS.mobileNumber);
+  const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
+  setDummyAuthCookies(response, user, request);
   return response;
 }
 

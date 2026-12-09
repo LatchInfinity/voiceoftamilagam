@@ -7,6 +7,7 @@ import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
 import { authenticateDummyRequest, isDummyAuthEnabled } from "@/lib/auth/dummy-session";
 import { normalizeArticleId } from "@/lib/auth/validation";
 import { ensurePermanentNews } from "@/lib/permanent-news";
+import { usesSharedFeed } from "@/lib/feed-reader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,7 +24,8 @@ interface CommentRow {
 }
 
 async function readerFor(request: NextRequest, requireCsrf = false) {
-  if (isPrismaConfigured()) {
+  // Demo mode always uses the cookie-only reader, whether or not DATABASE_URL is set.
+  if (!isDummyAuthEnabled() && isPrismaConfigured()) {
     const prisma = getPrisma();
     const { user } = await authenticateRequest(prisma, request, { requireCsrf });
     return { user, prisma };
@@ -37,6 +39,8 @@ export async function GET(request: NextRequest) {
     const { prisma } = await readerFor(request);
     const articleId = normalizeArticleId(request.nextUrl.searchParams.get("articleId"));
     if (!articleId) throw new AuthError("articleId is required", 400);
+    // Vercel demo: the cookie-only demo reader has no shared comment store.
+    if (!prisma && usesSharedFeed()) return NextResponse.json({ comments: [] }, { headers: noStoreHeaders() });
     const rows: CommentRow[] = prisma
       ? await prisma.comment.findMany({
           where: { articleId, status: "active" },
@@ -78,6 +82,8 @@ export async function POST(request: NextRequest) {
     const text = typeof body.text === "string" ? body.text.trim().slice(0, 500) : "";
     const avatar = typeof body.avatar === "string" ? body.avatar.slice(0, 512) : "";
     if (!id || !articleId || !text) throw new AuthError("id, articleId, and text are required", 400);
+    // Vercel demo: the cookie-only demo reader has no shared comment store; accept without saving.
+    if (!prisma && usesSharedFeed()) return NextResponse.json({ success: true, persisted: false }, { headers: noStoreHeaders() });
 
     if (prisma) {
       if (!await ensurePermanentNews(prisma, articleId)) throw new AuthError("Article not found", 404);

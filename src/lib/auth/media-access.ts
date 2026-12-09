@@ -18,10 +18,18 @@ export async function authorizeMedia(request: NextRequest, operation: MediaOpera
 export async function authenticateMedia(request: NextRequest, operation: MediaOperation): Promise<string> {
   requireSameOrigin(request);
   const options = { requireCsrf: true };
-  if (!isPrismaConfigured()) {
-    if (!isDummyAuthEnabled()) throw new AuthError("Authentication is unavailable", 503);
-    return authenticateDummyRequest(request, options).id;
+  // Demo mode always uses the cookie-only session, whether or not DATABASE_URL is set.
+  if (isDummyAuthEnabled()) {
+    const user = authenticateDummyRequest(request, options);
+    // The public demo account is shared by every visitor, so it cannot write to shared storage
+    // (Postgres media_assets, which /api/upload/profile uses with a database or on Vercel).
+    // A local disk-only dev setup keeps its uploads, as before.
+    if (operation === "upload" && (isPrismaConfigured() || process.env.VERCEL)) {
+      throw new AuthError("Demo profile is read-only", 403);
+    }
+    return user.id;
   }
+  if (!isPrismaConfigured()) throw new AuthError("Authentication is unavailable", 503);
 
   const { user } = await authenticateRequest(getPrisma(), request, options);
   if (operation === "upload" && user.id === DEMO_READER_ID) throw new AuthError("Demo profile is read-only", 403);
@@ -31,7 +39,8 @@ export async function authenticateMedia(request: NextRequest, operation: MediaOp
 // Uses up one unit of the user's hourly quota; throws AuthError 429 when it is exhausted.
 export async function consumeMediaQuota(userId: string, operation: MediaOperation): Promise<void> {
   const limit = operation === "upload" ? 12 : 120;
-  if (!isPrismaConfigured()) {
+  // The demo reader never touches Postgres, so its quota stays in memory.
+  if (isDummyAuthEnabled() || !isPrismaConfigured()) {
     if (!checkRateLimit(`${operation}:${userId}`, limit, 3600000)) throw new AuthError("Hourly limit reached", 429);
     return;
   }
