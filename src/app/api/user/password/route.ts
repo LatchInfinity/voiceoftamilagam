@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
-import { authenticateRequest } from "@/lib/auth/session";
+import { AuthError, authenticateRequest } from "@/lib/auth/session";
+import { DEMO_READER_ID } from "@/lib/auth/demo";
 import { authenticateDummyRequest, isDummyAuthEnabled } from "@/lib/auth/dummy-session";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
 import { hashPassword, verifyPassword } from "@/lib/auth/password";
@@ -40,6 +41,7 @@ export async function PATCH(request: NextRequest) {
 
     const prisma = getPrisma();
     const auth = await authenticateRequest(prisma, request, { requireCsrf: true });
+    if (auth.user.id === DEMO_READER_ID) throw new AuthError("Demo profile is read-only", 403);
     if (auth.user.passwordHash && !verifyPassword(currentPassword, auth.user.passwordHash)) {
       return NextResponse.json(
         { success: false, error: "Current password is incorrect" },
@@ -47,10 +49,17 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    await prisma.user.update({
-      where: { id: auth.user.id },
-      data: { passwordHash: hashPassword(newPassword) },
-    });
+    // Keep the current session but sign out every other one, as reset-password does.
+    await prisma.$transaction([
+      prisma.user.update({
+        where: { id: auth.user.id },
+        data: { passwordHash: hashPassword(newPassword) },
+      }),
+      prisma.userSession.updateMany({
+        where: { userId: auth.user.id, revokedAt: null, id: { not: auth.session.id } },
+        data: { revokedAt: new Date() },
+      }),
+    ]);
 
     return NextResponse.json({ success: true }, { headers: noStoreHeaders() });
   } catch (error: unknown) {

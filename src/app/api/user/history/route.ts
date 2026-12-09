@@ -61,9 +61,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Article not found" }, { status: 404, headers: noStoreHeaders() });
     }
 
-    await prisma.readingHistory.create({
-      data: { userId: auth.user.id, articleId },
+    // Re-reading an article moves its existing entry to the top instead of adding a duplicate row.
+    const updated = await prisma.readingHistory.updateMany({
+      where: { userId: auth.user.id, articleId },
+      data: { viewedAt: new Date() },
     });
+    if (updated.count === 0) {
+      await prisma.readingHistory.create({
+        data: { userId: auth.user.id, articleId },
+      });
+    }
 
     return NextResponse.json({ success: true }, { headers: noStoreHeaders() });
   } catch (error: unknown) {

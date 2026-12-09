@@ -1,4 +1,5 @@
 "use client";
+import { useAppStore } from "./app-store";
 import { create } from "zustand";
 import type { DailyTask, RewardData, StreakData, UserProfile } from "@/types";
 import { authJsonFetch } from "@/lib/client-auth";
@@ -33,7 +34,13 @@ interface PublicUser {
   createdAt?: number;
 }
 
+interface DemoCredentials {
+  mobileNumber: string;
+  otp: string;
+}
+
 interface AuthResponse {
+  demoCredentials?: DemoCredentials;
   success?: boolean;
   error?: string;
   message?: string;
@@ -117,6 +124,7 @@ function normalizeUser(user: PublicUser): UserProfile {
 }
 
 interface UserState {
+  demoCredentials: DemoCredentials | null;
   currentUser: UserProfile | null;
   users: UserProfile[];
   isAuthenticated: boolean;
@@ -164,6 +172,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
   users: [],
   isAuthenticated: false,
   sessionChecked: false,
+  demoCredentials: null,
 
   requestOtp: async (input) => {
     try {
@@ -213,12 +222,13 @@ export const useUserStore = create<UserState>()((set, get) => ({
         cache: "no-store",
       });
       const data = await response.json().catch(() => ({})) as AuthResponse;
+      const demoCredentials = data.demoCredentials || null;
       if (!response.ok || !data.user) {
-        set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });
+        set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true, demoCredentials });
         return null;
       }
       const user = normalizeUser(data.user);
-      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true });
+      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true, demoCredentials });
       return user;
     } catch {
       set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });
@@ -257,6 +267,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
 
   logout: () => {
     set({ currentUser: null, users: [], isAuthenticated: false, sessionChecked: true });
+    void useAppStore.getState().loadUserActivity();
     authJsonFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
   },
 
@@ -274,6 +285,7 @@ export const useUserStore = create<UserState>()((set, get) => ({
     };
     set({ currentUser: updatedUser, users: [updatedUser] });
     if (articleId) {
+      useAppStore.getState().rememberArticle(articleId, true);
       authJsonFetch("/api/user/history", {
         method: "POST",
         body: JSON.stringify({ articleId }),

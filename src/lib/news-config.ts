@@ -51,8 +51,9 @@ export const ENTERTAINMENT_KEYWORDS = [
   "ott",
   "tv show",
   "tv shows",
-  "serial",
-  "actor",
+  // Bare "serial"/"actor" also match "serial killer" and "actor-politician".
+  "tv serial",
+  "tv serials",
   "actress",
   "music launch",
   "audio launch",
@@ -65,9 +66,14 @@ export const ENTERTAINMENT_KEYWORDS = [
   "திரைப்படங்கள்",
   "சினிமா",
   "கோலிவுட்",
-  "நடிகர்",
+  // Bare "நடிகர்"/"இயக்குனர்" also match political (நடிகர் விஜய்) and civic
+  // (காவல்துறை இயக்குனர் = DGP) news, so only film-specific phrases are listed.
+  "திரைப்பட நடிகர்",
+  "பட நடிகர்",
+  "நடிகர் சங்கம்",
   "நடிகை",
-  "இயக்குனர்",
+  "திரைப்பட இயக்குனர்",
+  "பட இயக்குனர்",
   "ஓடிடி",
   "தொலைக்காட்சி தொடர்",
   "சீரியல்",

@@ -3,7 +3,7 @@ import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
 import { createAuthSession, getRequestIp, setAuthCookies } from "@/lib/auth/session";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
-import { createDummyUser, isDummyAuthEnabled, setDummyAuthCookies } from "@/lib/auth/dummy-session";
+import { isDummyAuthEnabled } from "@/lib/auth/demo";
 import { emailValidationError, normalizeEmail } from "@/lib/auth/validation";
 import { verifyPassword } from "@/lib/auth/password";
 import { toPublicUser } from "@/lib/auth/user";
@@ -14,17 +14,16 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
+    if (isDummyAuthEnabled()) return NextResponse.json({ success: false, error: "Use the demo mobile number" }, { status: 400, headers: noStoreHeaders() });
     const body = await request.json().catch(() => ({})) as {
       email?: unknown;
       password?: unknown;
       rememberMe?: unknown;
-      preferredLanguage?: unknown;
     };
 
     const email = normalizeEmail(body.email);
     const password = typeof body.password === "string" ? body.password : "";
     const rememberMe = body.rememberMe === true;
-    const preferredLanguage = body.preferredLanguage === "en" ? "en" : "ta";
     const emailError = emailValidationError(email);
     if (emailError || !password) {
       return NextResponse.json(
@@ -42,12 +41,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!isPrismaConfigured()) {
-      if (isDummyAuthEnabled()) {
-        const user = createDummyUser(email, email.split("@")[0] || "Demo User", preferredLanguage, Date.now());
-        const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
-        setDummyAuthCookies(response, user, request);
-        return response;
-      }
       return NextResponse.json(
         { success: false, error: "PostgreSQL is not configured" },
         { status: 503, headers: noStoreHeaders() },

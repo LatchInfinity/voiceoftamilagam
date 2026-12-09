@@ -19,6 +19,7 @@ import { tamilMurasu } from "./tamil_murasu";
 import { news24x7Tamil } from "./news24x7";
 import { kumudamFeeds } from "./kumudam";
 import { googleNewsTamilFeeds } from "./google_news";
+import { districtFeeds, regionalPublisherFeeds } from "./regional-publishers";
 import { gnews } from "./gnews";
 import { newsapiSource } from "./newsapi";
 import { mediastack } from "./mediastack";
@@ -45,6 +46,8 @@ export const RSS_SOURCES: RSSSourceConfig[] = [
   thanthiTv,
   polimerNews,
   dinamani,
+  ...regionalPublisherFeeds,
+  ...districtFeeds,
   ...kumudamFeeds,
   ...googleNewsTamilFeeds,
   news24x7Tamil,

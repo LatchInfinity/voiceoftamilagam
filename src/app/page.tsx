@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, type CSSProperties } from "react";
+import { useLibraryItems } from "@/store/use-library-items";
 import { useAppStore } from "@/store/app-store";
 import { useNewsStore } from "@/store/news-store";
 import AuthGuard from "@/components/auth/auth-guard";
@@ -41,7 +42,7 @@ function deduplicateById<T extends { id: string }>(items: T[]): T[] {
 }
 
 export default function HomePage() {
-  const { activeNav, savedArticles = [], readingHistory = [], setActiveNav } = useAppStore();
+  const { activeNav, setActiveNav } = useAppStore();
   const storeArticles = useNewsStore((s) => s.articles);
   const hasNewArticles = useNewsStore((s) => s.hasNewArticles);
   const newArticlesCount = useNewsStore((s) => s.newArticlesCount);
@@ -62,20 +63,7 @@ export default function HomePage() {
   }, [language]);
 
   const newsData = useMemo(() => deduplicateById(storeArticles), [storeArticles]);
-  const savedItems = useMemo(() => deduplicateById(newsData.filter((n) => savedArticles.includes(n.id))), [newsData, savedArticles]);
-  const historyItems = useMemo(() => {
-    const byId = new Map(newsData.map((item) => [item.id, item]));
-    const seen = new Set<string>();
-    return readingHistory
-      .map((entry) => entry.articleId)
-      .filter((id) => {
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      })
-      .map((id) => byId.get(id))
-      .filter((item): item is NonNullable<typeof item> => Boolean(item));
-  }, [newsData, readingHistory]);
+  const { savedItems, historyItems } = useLibraryItems(newsData);
 
   return (
     <AuthGuard>
@@ -94,14 +82,14 @@ export default function HomePage() {
         </div>
       )}
 
-      {activeNav === "newspaper-view" && <NewspaperView />}
+      {activeNav === "newspaper-view" && <div key="newspaper" className="kl-page-enter"><NewspaperView /></div>}
 
       {activeNav === "home" && (
         <>
           <BreakingNewsBar />
 
           {hasNewArticles && (
-            <div className="notranslate flex items-center justify-center gap-3 px-4 py-2.5 bg-accent/5 border-b border-accent/10" translate="no">
+            <div className="kl-drop-in notranslate flex items-center justify-center gap-3 px-4 py-2.5 bg-accent/5 border-b border-accent/10" translate="no">
               <span className="flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-accent animate-pulse-dot" />
                 <span className="text-xs font-medium text-accent">
@@ -118,17 +106,19 @@ export default function HomePage() {
             </div>
           )}
 
-          <TopStory />
-          <CategoryStrips />
+          <div key="home" className="kl-page-enter">
+            <TopStory />
+            <CategoryStrips />
+          </div>
         </>
       )}
 
       {activeNav === "audio-news" && (
-        <AudioNewsPage />
+        <div key="audio-news" className="kl-page-enter"><AudioNewsPage /></div>
       )}
 
       {activeNav === "saved" && (
-        <main className="max-w-7xl mx-auto px-4 py-8 min-h-screen">
+        <main className="kl-page-enter max-w-7xl mx-auto px-4 py-8 min-h-screen">
           <div className="notranslate flex items-center gap-2 mb-6" translate="no">
             <Bookmark size={16} className="text-accent" />
             <h1 className="text-lg font-bold tracking-tight text-foreground">{t("common.savedArticles")}</h1>
@@ -151,7 +141,7 @@ export default function HomePage() {
       )}
 
       {activeNav === "history" && (
-        <main className="max-w-7xl mx-auto px-4 py-8 min-h-screen">
+        <main className="kl-page-enter max-w-7xl mx-auto px-4 py-8 min-h-screen">
           <div className="notranslate flex items-center gap-2 mb-6" translate="no">
             <Clock size={16} className="text-accent" />
             <h1 className="text-lg font-bold tracking-tight text-foreground">{t("common.readingHistory")}</h1>
@@ -172,20 +162,21 @@ export default function HomePage() {
         </main>
       )}
 
-      {activeNav === "profile" && <ProfilePage />}
+      {activeNav === "profile" && <div key="profile" className="kl-page-enter"><ProfilePage /></div>}
 
       {activeNav === "categories" && (
-        <main className="max-w-7xl mx-auto px-4 py-8 min-h-screen">
+        <main className="kl-page-enter max-w-7xl mx-auto px-4 py-8 min-h-screen">
           <div className="flex items-center gap-2 mb-6">
             <h1 className="text-lg font-bold tracking-tight text-foreground">{t("common.categories")}</h1>
             <div className="h-px flex-1" style={{ background: "var(--color-border)" }} />
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {TAMIL_NADU_NEWS_CATEGORIES.map((cat) => (
+            {TAMIL_NADU_NEWS_CATEGORIES.map((cat, index) => (
               <button
                 key={cat}
+                style={{ "--d": index } as CSSProperties}
                 onClick={() => { setActiveNav("home"); setCategoryFilter(cat); }}
-                className="bg-surface border border-border hover:border-accent/20 transition-colors rounded-sm p-5 text-center cursor-pointer"
+                className="kl-rise kl-category-tile bg-surface border border-border hover:border-accent/20 transition-colors rounded-sm p-5 text-center cursor-pointer"
               >
                 <div className="flex justify-center mb-2" style={{ color: "var(--color-accent)" }}>{CATEGORY_ICON_MAP[cat]}</div>
                 <p className="text-sm font-semibold text-foreground-secondary/80">{categoryLabel(cat)}</p>

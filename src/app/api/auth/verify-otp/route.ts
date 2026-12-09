@@ -1,3 +1,4 @@
+import { verifyPhoneNumber } from "@/lib/auth/mobile-otp";
 import { NextRequest, NextResponse } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
@@ -16,7 +17,8 @@ import {
   normalizeName,
 } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
-import { createDummyUser, isDummyAuthEnabled, setDummyAuthCookies } from "@/lib/auth/dummy-session";
+import { createDummyUser, setDummyAuthCookies } from "@/lib/auth/dummy-session";
+import { DEMO_CREDENTIALS, DEMO_EMAIL, DEMO_READER_ID, isDummyAuthEnabled } from "@/lib/auth/demo";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 import { hashPassword } from "@/lib/auth/password";
 
@@ -69,18 +71,6 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
 
   const authEmail = mobileNumberToAuthEmail(mobileNumber);
   if (!isPrismaConfigured()) {
-    if (isDummyAuthEnabled()) {
-      const user = createDummyUser(
-        authEmail,
-        signup.fields?.name || "Kural Reader",
-        signup.fields?.preferredLanguage || preferredLanguage,
-        Date.now(),
-        mobileNumber,
-      );
-      const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
-      setDummyAuthCookies(response, user, request);
-      return response;
-    }
     return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
   }
 
@@ -104,6 +94,7 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
     return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
   }
 
+  await verifyPhoneNumber(mobileNumber, otp);
   const now = new Date();
   const user = await prisma.$transaction(async (tx) => {
     if (purpose === "SIGNUP" && signup.fields) {
@@ -137,6 +128,36 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
   });
 
   const session = await createAuthSession(prisma, user, request);
+  const response = NextResponse.json({ success: true, user: toPublicUser(user) }, { headers: noStoreHeaders() });
+  setAuthCookies(response, session.token, session.csrfToken, request);
+  return response;
+}
+
+async function signInDemoReader(request: NextRequest, body: VerifyOtpBody, otp: string) {
+  if (getPurpose(body) !== "LOGIN" || normalizeMobileNumber(body.mobileNumber) !== DEMO_CREDENTIALS.mobileNumber || otp !== DEMO_CREDENTIALS.otp) {
+    throw new AuthError("Invalid demo credentials", 401);
+  }
+  if (!checkRateLimit(`demo-login:${getRequestIp(request)}`, 60, 15 * 60 * 1000)) {
+    throw new AuthError("Too many login attempts. Please try again later.", 429);
+  }
+  const language = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
+  if (!isPrismaConfigured()) {
+    const user = createDummyUser(DEMO_EMAIL, "Demo Reader", language, Date.now(), DEMO_CREDENTIALS.mobileNumber);
+    const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
+    setDummyAuthCookies(response, user, request);
+    return response;
+  }
+
+  const prisma = getPrisma();
+  const user = await prisma.user.upsert({
+    where: { id: DEMO_READER_ID },
+    create: { id: DEMO_READER_ID, email: DEMO_EMAIL, name: "Demo Reader", preferredLanguage: language, emailVerified: true },
+    update: { lastLogin: new Date() },
+  });
+  if (user.blocked || !user.emailVerified || user.role !== "USER" || user.email !== DEMO_EMAIL) {
+    throw new AuthError("Demo account unavailable", 403);
+  }
+  const session = await createAuthSession(prisma, user, request);
   const response = NextResponse.json({ success: true, dummy: true, user: toPublicUser(user) }, { headers: noStoreHeaders() });
   setAuthCookies(response, session.token, session.csrfToken, request);
   return response;
@@ -147,9 +168,10 @@ export async function POST(request: NextRequest) {
     requireSameOrigin(request);
     const body = await request.json().catch(() => ({})) as VerifyOtpBody;
     const otp = typeof body.otp === "string" ? body.otp.trim() : "";
+    if (isDummyAuthEnabled()) return await signInDemoReader(request, body, otp);
     const purpose = getPurpose(body);
     if (isMobileOtpRequest(body)) {
-      return verifyMobileOtp(request, body, purpose, otp);
+      return await verifyMobileOtp(request, body, purpose, otp);
     }
 
     const email = normalizeEmail(body.email);
@@ -171,19 +193,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!isPrismaConfigured()) {
-      if (isDummyAuthEnabled()) {
-        const user = createDummyUser(
-          email,
-          signup.fields?.name || normalizeName(body.name, email),
-          preferredLanguage,
-          Date.now(),
-          signup.fields?.mobileNumber || "",
-          signup.fields?.dateOfBirth || "",
-        );
-        const response = NextResponse.json({ success: true, dummy: true, user }, { headers: noStoreHeaders() });
-        setDummyAuthCookies(response, user, request);
-        return response;
-      }
       return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
     }
 

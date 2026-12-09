@@ -1,4 +1,9 @@
 import type { NextRequest } from "next/server";
+import { getSessionCookieName, validateSession } from "@/lib/admin-session";
+
+function hasAdminSessionCookie(request: NextRequest): boolean {
+  return validateSession(request.cookies.get(getSessionCookieName())?.value);
+}
 
 function hasBearerSecret(request: NextRequest, secret?: string): boolean {
   if (!secret) return false;
@@ -24,6 +29,7 @@ export function isAdminApiEnabled(): boolean {
 export function isAdminAuthorized(request: NextRequest): boolean {
   if (!isAdminApiEnabled()) return false;
   const secret = process.env.ADMIN_SECRET || process.env.CRON_SECRET;
-  if (process.env.NODE_ENV !== "production" && !secret) return true;
+  // Dev without a secret: require a signed-in admin session instead of allowing everyone.
+  if (process.env.NODE_ENV !== "production" && !secret) return hasAdminSessionCookie(request);
   return hasBearerSecret(request, secret);
 }

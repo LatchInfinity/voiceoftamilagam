@@ -9,6 +9,7 @@ import { useAudioStore } from "@/store/audio-store";
 import { getArticleHeadlineText, getArticleDisplayText, getArticleContentText, getCategoryDisplayText } from "@/lib/news-text";
 import { NEWS_PER_CATEGORY } from "@/lib/news-config";
 import { useLanguage } from "@/components/language-provider";
+import { NewsCardIllustrationHeader } from "@/components/news-illustration";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -127,6 +128,8 @@ function CategoryStrip({
               key={item.id}
               className={`kural-news-card kural-desktop-audio-card group flex w-[340px] shrink-0 flex-col overflow-hidden rounded-lg border p-5 transition-all duration-200 ease-out ${isCurrentArticle && audioIsPlaying ? "is-playing" : ""}`}
             >
+              <NewsCardIllustrationHeader item={item} categoryLabel={categoryLabel} />
+
               <div className="notranslate" translate="no">
                 <span className="kural-desktop-audio-chip">
                   <span className="kural-desktop-audio-bars" aria-hidden="true">
@@ -136,10 +139,6 @@ function CategoryStrip({
                   </span>
                   {statusLabel}
                 </span>
-              </div>
-
-              <div className="notranslate mt-4 text-[12px] font-black uppercase tracking-[0.14em] text-accent" translate="no">
-                {categoryLabel}
               </div>
 
               <h3 className="kural-news-headline mt-3 text-[21px] font-black leading-snug text-foreground transition-colors line-clamp-3 group-hover:text-accent">
@@ -175,7 +174,9 @@ function CategoryStrip({
 }
 
 export default function CategoryStrips() {
-  const articles = useNewsStore((s) => s.articles);
+  const allArticles = useNewsStore((s) => s.articles);
+  const category = useNewsStore((s) => s.categoryFilter);
+  const articles = useMemo(() => category ? allArticles.filter((item) => item.category === category) : allArticles, [allArticles, category]);
   const { t } = useLanguage();
 
   const grouped = useMemo(() => {

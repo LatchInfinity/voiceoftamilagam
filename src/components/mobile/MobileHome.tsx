@@ -1,4 +1,5 @@
 "use client";
+import { csrfHeaders } from "@/lib/client-auth";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
@@ -15,7 +16,6 @@ import {
   Lock,
   LogOut,
   Newspaper,
-  Pause,
   Play,
   Plus,
   Radio,
@@ -28,6 +28,7 @@ import {
   User,
   X,
 } from "lucide-react";
+import { useLibraryItems } from "@/store/use-library-items";
 import { useAppStore } from "@/store/app-store";
 import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
@@ -36,6 +37,7 @@ import { MobileNewspaperView } from "@/components/newspaper/newspaper-intro";
 import NewsReactions from "@/components/news-reactions";
 import ChangePasswordModal from "@/components/auth/change-password-modal";
 import { useLanguage } from "@/components/language-provider";
+import FeedStatus from "@/components/home/feed-status";
 import type { QueueItem } from "@/lib/audio-engine";
 import {
   getArticleContentText,
@@ -44,6 +46,7 @@ import {
   getCategoryDisplayText,
 } from "@/lib/news-text";
 import { getCategoryGradient } from "@/lib/category-gradients";
+import NewsIllustration from "@/components/news-illustration";
 import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import type { NewsItem, ReactionType } from "@/types";
 
@@ -51,14 +54,14 @@ const PROFILE_IMAGE_ACCEPT = "image/jpeg,image/png,image/webp";
 const PROFILE_IMAGE_MAX_SIZE = 5 * 1024 * 1024;
 
 const MOBILE_CATEGORY_FILTERS = [
-  { id: "all", category: "all", label: { en: "All topics", ta: "அனைத்தும்" }, terms: [] },
-  { id: "business", category: "தமிழ்நாடு வணிகம்", label: { en: "Economy", ta: "வணிகம்" }, terms: ["தமிழ்நாடு வணிகம்", "வணிகம்", "Business", "Economy"] },
-  { id: "technology", category: "தமிழ்நாடு தொழில்நுட்பம்", label: { en: "Technology", ta: "தொழில்நுட்பம்" }, terms: ["தமிழ்நாடு தொழில்நுட்பம்", "தொழில்நுட்பம்", "Technology", "AI"] },
-  { id: "politics", category: "தமிழ்நாடு அரசியல்", label: { en: "Politics", ta: "அரசியல்" }, terms: ["தமிழ்நாடு அரசியல்", "அரசியல்", "Politics"] },
-  { id: "weather", category: "தமிழ்நாடு வானிலை", label: { en: "Weather", ta: "வானிலை" }, terms: ["தமிழ்நாடு வானிலை", "வானிலை", "Weather", "Rain"] },
-  { id: "transport", category: "தமிழ்நாடு போக்குவரத்து", label: { en: "Transport", ta: "போக்குவரத்து" }, terms: ["தமிழ்நாடு போக்குவரத்து", "போக்குவரத்து", "Railway", "Train", "Metro", "Bus"] },
-  { id: "education", category: "தமிழ்நாடு கல்வி", label: { en: "Education", ta: "கல்வி" }, terms: ["தமிழ்நாடு கல்வி", "கல்வி", "Education", "school", "college"] },
-  { id: "local", category: "தமிழ்நாடு உள்ளூர்", label: { en: "Local", ta: "உள்ளூர்" }, terms: ["தமிழ்நாடு உள்ளூர்", "உள்ளூர்", "Local", "Tamil Nadu"] },
+  { id: "all", category: "all", label: { en: "All topics", ta: "அனைத்தும்" } },
+  { id: "business", category: "தமிழ்நாடு வணிகம்", label: { en: "Economy", ta: "வணிகம்" } },
+  { id: "technology", category: "தமிழ்நாடு தொழில்நுட்பம்", label: { en: "Technology", ta: "தொழில்நுட்பம்" } },
+  { id: "politics", category: "தமிழ்நாடு அரசியல்", label: { en: "Politics", ta: "அரசியல்" } },
+  { id: "weather", category: "தமிழ்நாடு வானிலை", label: { en: "Weather", ta: "வானிலை" } },
+  { id: "transport", category: "தமிழ்நாடு போக்குவரத்து", label: { en: "Transport", ta: "போக்குவரத்து" } },
+  { id: "education", category: "தமிழ்நாடு கல்வி", label: { en: "Education", ta: "கல்வி" } },
+  { id: "local", category: "தமிழ்நாடு உள்ளூர்", label: { en: "Local", ta: "உள்ளூர்" } },
 ] as const;
 
 const MOBILE_NAV_ITEMS = [
@@ -115,25 +118,12 @@ function totalDurationLabel(items: NewsItem[]): string {
   return `${minutes} min`;
 }
 
-function matchesTerms(item: NewsItem, terms: readonly string[]): boolean {
-  if (terms.length === 0) return true;
-  const haystack = [
-    item.category,
-    item.headline,
-    item.englishHeadline,
-    item.summary,
-    item.tamilSummary,
-    item.district,
-  ].filter(Boolean).join(" ").toLowerCase();
-  return terms.some((term) => haystack.includes(term.toLowerCase()));
-}
-
 function filterLabel(filter: (typeof MOBILE_CATEGORY_FILTERS)[number], language: "ta" | "en"): string {
   return filter.label[language];
 }
 
 function filterGradient(filter: MobileCategoryFilter, items: NewsItem[] = []) {
-  const matchedItem = filter.id === "all" ? undefined : items.find((item) => matchesTerms(item, filter.terms));
+  const matchedItem = filter.id === "all" ? undefined : items.find((item) => item.category === filter.category);
   return getCategoryGradient(matchedItem?.category || filter.category);
 }
 
@@ -191,7 +181,6 @@ export default function MobileHome() {
   const setActiveNav = useAppStore((s) => s.setActiveNav);
   const playNews = useAppStore((s) => s.playNews);
   const savedArticles = useAppStore((s) => s.savedArticles);
-  const readingHistory = useAppStore((s) => s.readingHistory);
   const saveArticle = useAppStore((s) => s.saveArticle);
   const unsaveArticle = useAppStore((s) => s.unsaveArticle);
   const addToast = useAppStore((s) => s.addToast);
@@ -229,7 +218,7 @@ export default function MobileHome() {
   const filteredNews = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return newsData.filter((item) => {
-      const matchesCategory = selectedCategory === "all" || matchesTerms(item, selectedCategoryConfig.terms);
+      const matchesCategory = selectedCategory === "all" || item.category === selectedCategoryConfig.category;
       if (!matchesCategory) return false;
       if (!normalizedQuery) return true;
       const text = language === "en"
@@ -241,7 +230,7 @@ export default function MobileHome() {
         .toLowerCase()
         .includes(normalizedQuery);
     });
-  }, [language, newsData, query, selectedCategory, selectedCategoryConfig.terms]);
+  }, [language, newsData, query, selectedCategory, selectedCategoryConfig.category]);
 
   const featured = filteredNews.find((item) => item.isBreaking || item.trending) || filteredNews[0];
   const latest = filteredNews.slice(0, 18);
@@ -249,23 +238,7 @@ export default function MobileHome() {
     () => latest.filter((item) => item.id !== featured?.id).slice(0, 5),
     [featured?.id, latest],
   );
-  const savedItems = useMemo(
-    () => dedupeById(newsData.filter((item) => savedArticles.includes(item.id))),
-    [newsData, savedArticles],
-  );
-  const historyItems = useMemo(() => {
-    const byId = new Map(newsData.map((item) => [item.id, item]));
-    const seen = new Set<string>();
-    return readingHistory
-      .map((entry) => entry.articleId)
-      .filter((id) => {
-        if (seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      })
-      .map((id) => byId.get(id))
-      .filter((item): item is NewsItem => Boolean(item));
-  }, [newsData, readingHistory]);
+  const { savedItems, historyItems } = useLibraryItems(newsData);
   const groupedSections = useMemo(() => {
     return TAMIL_NADU_NEWS_CATEGORIES.map((cat) => ({
       category: cat,
@@ -278,7 +251,7 @@ export default function MobileHome() {
 
   const visibleSections = selectedCategory === "all"
     ? groupedSections.slice(0, 5)
-    : groupedSections.filter((group) => matchesTerms(group.items[0], selectedCategoryConfig.terms)).slice(0, 2);
+    : groupedSections.filter((group) => group.category === selectedCategoryConfig.category).slice(0, 2);
 
   const nav = resolveNav(activeNav);
 
@@ -390,7 +363,7 @@ export default function MobileHome() {
               onShare={(item) => { void shareItem(item); }}
             />
           ) : (
-            <EmptyMobileState title={t("audio.noStories")} />
+            <FeedStatus />
           )}
 
           <MobileOrbitSection
@@ -584,7 +557,6 @@ export default function MobileHome() {
         </main>
       )}
 
-      <MobileMiniPlayer />
       <MobileBottomNav active={nav} onNav={setActiveNav} />
     </div>
   );
@@ -1058,7 +1030,7 @@ function MobileGradientArt({
   children,
   badgeSize = "small",
 }: {
-  item: Pick<NewsItem, "category">;
+  item: Pick<NewsItem, "category"> & Partial<Pick<NewsItem, "headline" | "title" | "englishHeadline" | "summary" | "englishSummary" | "isBreaking" | "imageUrl" | "aiImageUrl">>;
   className: string;
   children?: React.ReactNode;
   badgeSize?: "small" | "large";
@@ -1067,8 +1039,7 @@ function MobileGradientArt({
   const gradient = getCategoryGradient(item.category);
   return (
     <div className={`kural-mobile-gradient-art ${className}`} style={{ background: gradient.background }}>
-      <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/15" aria-hidden="true" />
+      <NewsIllustration item={item} />
       <span
         className={badgeSize === "large" ? "kural-mobile-art-badge is-large" : "kural-mobile-art-badge"}
         style={{ background: gradient.badge }}
@@ -1121,7 +1092,7 @@ function MobileProfilePicturePanel({
     const form = new FormData();
     form.append("file", selectedFile);
     try {
-      const response = await fetch("/api/upload/profile", { method: "POST", body: form });
+      const response = await fetch("/api/upload/profile", { method: "POST", headers: csrfHeaders(), body: form });
       const data = await response.json() as { url?: string };
       if (!response.ok || !data.url) {
         setError(t("profile.uploadFailed"));
@@ -1200,44 +1171,6 @@ function MobileProfilePicturePanel({
           </button>
         )}
         {error && <p className="text-center text-[10px] font-bold text-red-600">{error}</p>}
-      </div>
-    </div>
-  );
-}
-
-function MobileMiniPlayer() {
-  const track = useAudioStore((s) => s.currentTrack);
-  const isPopupOpen = useAudioStore((s) => s.isPopupOpen);
-  const isPlaying = useAudioStore((s) => s.isPlaying);
-  const isLoading = useAudioStore((s) => s.isLoading);
-  const toggle = useAudioStore((s) => s.toggle);
-  const setPopupOpen = useAudioStore((s) => s.setPopupOpen);
-  const { interfaceLanguage, t } = useLanguage();
-
-  if (!track || isPopupOpen) return null;
-
-  return (
-    <div className="kural-mobile-mini-player">
-      <div className="flex items-center gap-2 rounded-lg border border-black/10 bg-[var(--mobile-ink)] p-2 text-white shadow-2xl shadow-black/20">
-        <button type="button" onClick={() => setPopupOpen(true)} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white/10">
-            <Headphones size={15} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-1 text-[11px] font-black leading-tight">{track.title}</span>
-            <span className="mt-0.5 block text-[8px] font-bold text-white/60">
-              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {categoryLabel(track, interfaceLanguage)}
-            </span>
-          </span>
-        </button>
-        <button
-          type="button"
-          onClick={toggle}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-[var(--mobile-ink)]"
-          aria-label={isPlaying ? t("common.pause") : t("common.play")}
-        >
-          {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
-        </button>
       </div>
     </div>
   );

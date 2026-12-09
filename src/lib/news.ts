@@ -73,21 +73,21 @@ const rawNewsItems = (rawNews as RawNewsItem[]).filter((item) => filterTamilNadu
 }).relevant);
 
 const DEFAULT_AUDIO_DURATION = "1:00";
-const fallbackNow = Date.now();
 
-export const newsData: NewsItem[] = rawNewsItems.map((item, index) => ({
+
+export const newsData: NewsItem[] = rawNewsItems.map((item) => ({
   ...item,
   headline: item.title,
   imageUrl: item.image,
-  publishedAt: new Date(fallbackNow - index * 45 * 60 * 1000).toISOString(),
-  publishedHour: new Date(fallbackNow - index * 45 * 60 * 1000).getHours(),
+  publishedAt: item.publishedTime,
+  publishedHour: new Date(item.publishedTime).getHours(),
   summary: buildSummary(item.tamilSummary),
   content: item.tamilSummary,
   category: classifyArticle(item.title, item.tamilSummary),
   audioDuration: DEFAULT_AUDIO_DURATION,
-  isBreaking: index < 3,
-  trending: index < 5,
-  retention: index < 3 ? "breaking" : index < 16 ? "latest" : "recent",
+  isBreaking: false,
+  trending: false,
+  retention: "archived",
 }));
 
 export const breakingNews = newsData.filter((n) => n.isBreaking);

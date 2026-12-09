@@ -20,6 +20,7 @@ import { useAudioStore } from "@/store/audio-store";
 import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { useLanguage } from "@/components/language-provider";
+import { NewsCardIllustrationHeader } from "@/components/news-illustration";
 
 function toQueueItem(item: NewsItem): QueueItem {
   return {
@@ -82,6 +83,8 @@ function AudioNewsCard({
 
   return (
     <article className={`kural-news-card kural-desktop-audio-card group flex flex-col overflow-hidden rounded-lg border p-5 transition-all duration-200 ease-out ${isCurrent && isPlaying ? "is-playing" : ""}`}>
+      <NewsCardIllustrationHeader item={item} categoryLabel={categoryLabel} />
+
       <div className="notranslate" translate="no">
         <span className="kural-desktop-audio-chip">
           <span className="kural-desktop-audio-bars" aria-hidden="true">
@@ -91,10 +94,6 @@ function AudioNewsCard({
           </span>
           {statusLabel}
         </span>
-      </div>
-
-      <div className="notranslate mt-4 text-[12px] font-black uppercase tracking-[0.14em] text-accent" translate="no">
-        {categoryLabel}
       </div>
 
       <h3 className="kural-news-headline mt-3 text-[21px] font-black leading-snug text-foreground transition-colors line-clamp-3 group-hover:text-accent">

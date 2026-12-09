@@ -638,20 +638,22 @@ export function expireOldArticles(database: Database.Database = getDbInstance())
 
 export function purgeBlockedArticles(database: Database.Database = getDbInstance()): number {
   const rows = database.prepare(`
-    SELECT id, title, headline, summary, content, source, category, ai_video_url, video_thumbnail
+    SELECT id, title, headline, summary, source, category, ai_video_url, video_thumbnail
     FROM articles
   `).all() as {
     id: string;
     title: string | null;
     headline: string | null;
     summary: string | null;
-    content: string | null;
     source: string | null;
     category: string | null;
     ai_video_url: string | null;
     video_thumbnail: string | null;
   }[];
 
+  // Screen only the headline and summary (content is not selected): backfilled
+  // article bodies mention directors/actors in ordinary civic and political news,
+  // and deleting a stored story because of its body removes news already seen.
   const blockedRows = rows.filter((row) => isBlockedNewsCategory(row.category) || containsEntertainmentContent(row));
   const blockedIds = blockedRows.map((row) => row.id);
 
@@ -737,7 +739,12 @@ export function repairStoredArticleClassifications(database: Database.Database =
       const headline = row.headline || title;
       const summary = row.summary || "";
       const content = row.content || "";
-      const nextCategory = detectCategory(headline || title, summary, content);
+      const detectedCategory = detectCategory(headline || title, summary, content);
+      // Ingest used the feed's own category when text detection fell back to local;
+      // keep that stored category instead of reverting it to local on every repair.
+      const nextCategory = detectedCategory === "தமிழ்நாடு உள்ளூர்" && row.category && isDisplayableNewsCategory(row.category)
+        ? row.category
+        : detectedCategory;
 
       if (!isDisplayableNewsCategory(nextCategory)) continue;
 

@@ -87,6 +87,8 @@ const KNOWN_MESSAGE_TO_KEY: Record<string, string> = {
   "No account found with this email": "auth.noAccount",
   "Mobile number already registered": "auth.mobileAlreadyRegistered",
   "No account found with this mobile number": "auth.noAccount",
+  "Use the demo mobile number": "auth.useDemoNumber",
+  "Invalid demo credentials": "auth.invalidDemoCredentials",
   "Incorrect password": "auth.incorrectPassword",
   "Not logged in": "auth.notLoggedIn",
   "Current password is incorrect": "profile.currentPasswordIncorrect",

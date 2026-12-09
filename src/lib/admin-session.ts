@@ -1,12 +1,18 @@
+import { getPrisma } from "./prisma";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
+import { promisify } from "util";
 
 const DEV_ADMIN_SECRET = "kural-dev-admin-secret";
 const LEGACY_DEV_ADMIN_SECRET = "kural-admin-secret-2026";
 const SESSION_DURATION_MS = 60 * 60 * 1000;
 const USERS_FILE = path.join(process.cwd(), "data", "admin-users.json");
 const SCRYPT_PREFIX = "scrypt";
+const scryptAsync = promisify(crypto.scrypt) as (password: string, salt: string, keylen: number) => Promise<Buffer>;
+// Fixed salt used only to spend the same scrypt cost when the email is unknown,
+// so response timing does not reveal whether an admin email exists.
+const DUMMY_SCRYPT_SALT = "0".repeat(32);
 
 export interface AdminUser {
   email: string;
@@ -44,9 +50,9 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   }
 }
 
-function hashPassword(password: string): string {
+async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString("hex");
-  const hash = crypto.scryptSync(password, salt, 64).toString("hex");
+  const hash = (await scryptAsync(password, salt, 64)).toString("hex");
   return `${SCRYPT_PREFIX}:${salt}:${hash}`;
 }
 
@@ -54,11 +60,11 @@ function legacyHashPassword(password: string, secret: string): string {
   return crypto.createHash("sha256").update(password + secret).digest("hex");
 }
 
-function verifyPassword(password: string, storedHash: string, secret: string): boolean {
+async function verifyPassword(password: string, storedHash: string, secret: string): Promise<boolean> {
   if (storedHash.startsWith(`${SCRYPT_PREFIX}:`)) {
     const [, salt, hash] = storedHash.split(":");
     if (!salt || !hash) return false;
-    const candidate = crypto.scryptSync(password, salt, 64).toString("hex");
+    const candidate = (await scryptAsync(password, salt, 64)).toString("hex");
     return timingSafeEqualHex(candidate, hash);
   }
 
@@ -82,17 +88,17 @@ function saveUsers(users: AdminUser[]): void {
   fs.writeFileSync(USERS_FILE, JSON.stringify(users, null, 2));
 }
 
-export function registerAdmin(
+export async function registerAdmin(
   email: string,
   password: string,
   setupToken?: string,
-): { success: boolean; error?: string } {
+): Promise<{ success: boolean; error?: string }> {
   const secret = getAdminSecret();
   if (!secret) {
     return { success: false, error: "ADMIN_SECRET is required" };
   }
 
-  const users = loadUsers();
+  const users = process.env.VERCEL ? [] : loadUsers();
   if (users.length > 0) {
     return { success: false, error: "Admin signup is closed" };
   }
@@ -109,28 +115,53 @@ export function registerAdmin(
     return { success: false, error: "Invalid email address" };
   }
 
+  if (process.env.VERCEL) {
+    const result = await getPrisma().adminAccount.createMany({ skipDuplicates: true,
+      data: { id: 1, email: normalizedEmail, passwordHash: await hashPassword(password) },
+    });
+    return result.count ? { success: true } : { success: false, error: "Admin signup is closed" };
+  }
   users.push({
     email: normalizedEmail,
-    passwordHash: hashPassword(password),
+    passwordHash: await hashPassword(password),
     createdAt: new Date().toISOString(),
   });
   saveUsers(users);
   return { success: true };
 }
 
-export function verifyAdminCredentials(email: string, password: string): boolean {
+export async function verifyAdminCredentials(email: string, password: string): Promise<boolean> {
   const secret = getAdminSecret();
   if (!secret) return false;
 
-  const users = loadUsers();
-  const user = users.find((u) => u.email === normalizeEmail(email));
-  if (!user) return false;
-  if (verifyPassword(password, user.passwordHash, secret)) return true;
-  return process.env.NODE_ENV !== "production" && verifyPassword(password, user.passwordHash, LEGACY_DEV_ADMIN_SECRET);
-}
-
-export function hasAdminUsers(): boolean {
-  return loadUsers().length > 0;
+  const user = process.env.VERCEL
+    ? await getPrisma().adminAccount.findUnique({ where: { email: normalizeEmail(email) } })
+    : loadUsers().find((u) => u.email === normalizeEmail(email));
+  if (!user) {
+    await scryptAsync(password, DUMMY_SCRYPT_SALT, 64);
+    return false;
+  }
+  const ok = await verifyPassword(password, user.passwordHash, secret)
+    || (process.env.NODE_ENV !== "production" && await verifyPassword(password, user.passwordHash, LEGACY_DEV_ADMIN_SECRET));
+  if (ok && !user.passwordHash.startsWith(`${SCRYPT_PREFIX}:`)) {
+    // Upgrade a legacy unsalted SHA-256 hash to salted scrypt after a successful login.
+    try {
+      const passwordHash = await hashPassword(password);
+      if (process.env.VERCEL) {
+        await getPrisma().adminAccount.update({ where: { email: user.email }, data: { passwordHash } });
+      } else {
+        const users = loadUsers();
+        const stored = users.find((u) => u.email === user.email);
+        if (stored) {
+          stored.passwordHash = passwordHash;
+          saveUsers(users);
+        }
+      }
+    } catch (error) {
+      console.warn("[admin-session] Could not upgrade legacy admin password hash:", error);
+    }
+  }
+  return ok;
 }
 
 export function validateSession(sessionId: string | undefined): boolean {

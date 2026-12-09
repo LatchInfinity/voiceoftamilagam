@@ -11,6 +11,7 @@ import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import NewsReactions from "@/components/news-reactions";
+import NewsIllustration from "@/components/news-illustration";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -140,8 +141,7 @@ export default function AudioNewsStrip() {
                   className="relative aspect-[16/9] overflow-hidden"
                   style={{ background: gradient.background }}
                 >
-                  <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+                  <NewsIllustration item={item} className="transition-transform duration-300 group-hover:scale-[1.03]" />
                   <span
                     className="absolute left-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
                     style={{ background: gradient.badge }}

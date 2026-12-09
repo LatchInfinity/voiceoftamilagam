@@ -3,9 +3,11 @@ import { cookies } from "next/headers";
 import GlobalAudioProvider from "@/components/audio/global-audio-provider";
 import AudioPlayerPopup from "@/components/audio-player-popup";
 import LanguageProvider from "@/components/language-provider";
+import MotionEffects from "@/components/motion-effects";
 import NewspaperMiniPlayer from "@/components/newspaper/newspaper-mini-player";
 import { LANGUAGE_COOKIE, coerceLanguage, translate, type LanguageCode } from "@/lib/i18n";
 import "./globals.css";
+import "./kural-motion.css";
 
 async function getRequestLanguage(): Promise<LanguageCode> {
   const cookieStore = await cookies();
@@ -79,6 +81,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {children}
             <NewspaperMiniPlayer />
             <AudioPlayerPopup />
+            <MotionEffects />
           </GlobalAudioProvider>
         </LanguageProvider>
       </body>

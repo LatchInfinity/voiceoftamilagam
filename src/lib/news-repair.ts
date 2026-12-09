@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import { resolveArticleVideo } from "@/lib/news-video";
+import { isDisplayableNewsCategory } from "@/lib/news-policy";
 import { detectCategory } from "@/lib/rss/tn-filter";
 
 interface RepairRow {
@@ -59,7 +60,11 @@ export function repairArticleCategoriesAndVideos(database: Database.Database, li
       const title = row.title || row.headline || "";
       const summary = row.summary || "";
       const content = row.content || "";
-      const category = detectCategory(title, summary, content);
+      const detectedCategory = detectCategory(title, summary, content);
+      // Keep a feed-assigned category when text detection only falls back to local.
+      const category = detectedCategory === "தமிழ்நாடு உள்ளூர்" && row.category && isDisplayableNewsCategory(row.category)
+        ? row.category
+        : detectedCategory;
       const video = resolveArticleVideo({
         id: row.id,
         title,

@@ -5,7 +5,7 @@ export const vikatan: RSSSourceConfig = {
   id: "vikatan",
   name: "Vikatan",
   nameTa: "விகடன்",
-  feedUrl: "https://www.vikatan.com/rss/",
+  feedUrl: "https://www.vikatan.com/stories.rss",
   websiteUrl: "https://www.vikatan.com",
   logoUrl: "https://www.vikatan.com/favicon.ico",
   category: "general",

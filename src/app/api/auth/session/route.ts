@@ -5,15 +5,18 @@ import { noStoreHeaders } from "@/lib/auth/http";
 import { toPublicUser } from "@/lib/auth/user";
 import { getDummyAuthUser, isDummyAuthEnabled } from "@/lib/auth/dummy-session";
 
+import { DEMO_CREDENTIALS } from "@/lib/auth/demo";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const demoCredentials = isDummyAuthEnabled() ? DEMO_CREDENTIALS : undefined;
   if (!isPrismaConfigured()) {
     if (isDummyAuthEnabled()) {
       const user = getDummyAuthUser(request);
       return NextResponse.json(
-        { success: Boolean(user), user },
+        { success: Boolean(user), user, demoCredentials },
         { status: user ? 200 : 401, headers: noStoreHeaders() },
       );
     }
@@ -23,8 +26,8 @@ export async function GET(request: NextRequest) {
   try {
     const prisma = getPrisma();
     const auth = await authenticateRequest(prisma, request);
-    return NextResponse.json({ success: true, user: toPublicUser(auth.user) }, { headers: noStoreHeaders() });
+    return NextResponse.json({ success: true, user: toPublicUser(auth.user), demoCredentials }, { headers: noStoreHeaders() });
   } catch {
-    return NextResponse.json({ success: false, user: null }, { status: 401, headers: noStoreHeaders() });
+    return NextResponse.json({ success: false, user: null, demoCredentials }, { status: 401, headers: noStoreHeaders() });
   }
 }

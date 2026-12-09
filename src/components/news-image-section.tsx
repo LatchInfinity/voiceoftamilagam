@@ -10,6 +10,7 @@ import { getCategoryGradient } from "@/lib/category-gradients";
 import { resolveNewsAnimationScene, type NewsAnimationScene } from "@/lib/news-animation";
 import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
+import NewsIllustration from "@/components/news-illustration";
 
 const BAR_HEIGHTS = [0.3, 0.7, 0.2, 0.9, 0.4];
 
@@ -237,6 +238,8 @@ export default function NewsImageSection({
   headline = "",
   summary = "",
   source = "",
+  imageUrl,
+  aiImageUrl,
   animationScene,
   isCurrentlyPlaying,
   onPlay,
@@ -307,7 +310,7 @@ export default function NewsImageSection({
       className="relative block aspect-[16/9] w-full overflow-hidden kural-news-thumb kural-news-video-clip cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       style={style}
     >
-      <div className="absolute inset-0 kural-thumb-grid" />
+      <NewsIllustration item={{ category, headline, summary, imageUrl, aiImageUrl }} />
       <div className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${gradient.accent}, ${gradient.secondary})` }} />
       <div className="absolute left-3 top-3 rounded px-2 py-1 text-[9px] font-black uppercase tracking-[0.08em] text-white shadow-sm" style={{ background: gradient.badge }}>
         {translateCategory(category)}

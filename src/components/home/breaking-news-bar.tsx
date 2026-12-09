@@ -7,7 +7,9 @@ import { getArticleHeadlineText } from "@/lib/news-text";
 import { useLanguage } from "@/components/language-provider";
 
 export default function BreakingNewsBar() {
-  const articles = useNewsStore((s) => s.articles);
+  const allArticles = useNewsStore((s) => s.articles);
+  const category = useNewsStore((s) => s.categoryFilter);
+  const articles = useMemo(() => category ? allArticles.filter((item) => item.category === category) : allArticles, [allArticles, category]);
   const { language, t, relativeTime } = useLanguage();
   const [currentIndex, setCurrentIndex] = useState(0);
 

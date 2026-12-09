@@ -31,4 +31,8 @@ class SSEManager {
   }
 }
 
-export const sseManager = new SSEManager();
+// Next bundles this module separately for instrumentation (background sync) and for
+// route handlers (/api/events). Keep one process-wide manager so broadcasts from a
+// background sync reach the clients registered by /api/events.
+const globalForSse = globalThis as unknown as { __kuralSse?: SSEManager };
+export const sseManager = globalForSse.__kuralSse ??= new SSEManager();

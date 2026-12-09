@@ -1,114 +1,43 @@
-import type { PrismaClient } from "@prisma/client";
-import { getDbInstance } from "@/lib/db";
+import type { News, PrismaClient, Prisma } from "@prisma/client";
+import type { ArticleDbRow } from "./api-utils";
+import { getDbInstance } from "./db";
 
-interface ArticleRow {
-  id: string;
-  title: string | null;
-  headline: string | null;
-  summary: string | null;
-  content: string | null;
-  category: string | null;
-  district: string | null;
-  language: string | null;
-  source: string | null;
-  source_url: string | null;
-  image_url: string | null;
-  ai_image_url: string | null;
-  published_at: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-}
-
-function safeDate(value: string | null | undefined): Date {
-  if (!value) return new Date();
-  const date = new Date(value);
-  return Number.isFinite(date.getTime()) ? date : new Date();
-}
-
-function mapArticle(row: ArticleRow) {
-  const title = row.title || row.headline || "Untitled";
+export function permanentArticleRow(news: News): ArticleDbRow {
+  const snapshot = news.feedData as Partial<ArticleDbRow> | null;
   return {
-    id: row.id,
-    title,
-    summary: row.summary || "",
-    content: row.content || "",
-    category: row.category || "general",
-    district: row.district || null,
-    language: row.language || "ta",
-    source: row.source || "Kural",
-    sourceUrl: row.source_url || null,
-    imageUrl: row.ai_image_url || row.image_url || null,
-    audioUrl: null,
-    publishedAt: safeDate(row.published_at),
-    createdAt: safeDate(row.created_at),
-    updatedAt: safeDate(row.updated_at),
+    ...snapshot,
+    id: news.id, title: news.title, headline: snapshot?.headline || news.title,
+    summary: news.summary, content: news.content, category: news.category, district: news.district,
+    source: news.source, source_url: news.sourceUrl, source_logo_url: snapshot?.source_logo_url || null, image_url: news.imageUrl,
+    ai_image_url: snapshot?.ai_image_url || news.imageUrl, plays_count: news.playsCount, shares_count: news.sharesCount,
+    saves_count: news.savesCount, reactions_count: news.reactionsCount, retention: snapshot?.retention || "recent",
+    published_at: news.publishedAt.toISOString(),
   };
 }
 
-export async function ensurePermanentNews(prisma: PrismaClient, articleId: string): Promise<boolean> {
-  const db = getDbInstance();
-  const row = db.prepare(`
-    SELECT id, title, headline, summary, content, category, district, language,
-           source, source_url, image_url, ai_image_url, published_at, created_at, updated_at
-    FROM articles
-    WHERE id = ?
-  `).get(articleId) as ArticleRow | undefined;
-
-  if (!row?.id) return false;
-  const data = mapArticle(row);
-
+export async function persistNewsRow(prisma: PrismaClient, row: ArticleDbRow) {
+  const data = {
+    title: row.title, summary: row.summary, content: row.content, category: row.category || "general",
+    district: row.district, language: row.language || "ta", source: row.source, sourceUrl: row.source_url || null,
+    imageUrl: row.ai_image_url || row.image_url, publishedAt: new Date(row.published_at),
+    feedData: { ...row } as Prisma.InputJsonObject,
+  };
   await prisma.news.upsert({
-    where: { id: data.id },
-    update: {
-      title: data.title,
-      summary: data.summary,
-      content: data.content,
-      category: data.category,
-      district: data.district,
-      language: data.language,
-      source: data.source,
-      sourceUrl: data.sourceUrl,
-      imageUrl: data.imageUrl,
-      audioUrl: data.audioUrl,
-      publishedAt: data.publishedAt,
-    },
-    create: data,
+    where: process.env.VERCEL && row.source_url ? { sourceUrl: row.source_url } : { id: row.id },
+    create: { id: row.id, ...data }, update: data,
   });
+}
 
+export async function ensurePermanentNews(prisma: PrismaClient, articleId: string): Promise<boolean> {
+  if (await prisma.news.findUnique({ where: { id: articleId }, select: { id: true } })) return true;
+  const row = getDbInstance().prepare("SELECT * FROM articles WHERE id = ?").get(articleId) as ArticleDbRow | undefined;
+  if (!row) return false;
+  await persistNewsRow(prisma, row);
   return true;
 }
 
 export async function persistRecentPermanentNews(prisma: PrismaClient, limit = 500): Promise<number> {
-  const db = getDbInstance();
-  const rows = db.prepare(`
-    SELECT id, title, headline, summary, content, category, district, language,
-           source, source_url, image_url, ai_image_url, published_at, created_at, updated_at
-    FROM articles
-    ORDER BY published_at DESC
-    LIMIT ?
-  `).all(limit) as ArticleRow[];
-
-  let persisted = 0;
-  for (const row of rows) {
-    const data = mapArticle(row);
-    await prisma.news.upsert({
-      where: { id: data.id },
-      update: {
-        title: data.title,
-        summary: data.summary,
-        content: data.content,
-        category: data.category,
-        district: data.district,
-        language: data.language,
-        source: data.source,
-        sourceUrl: data.sourceUrl,
-        imageUrl: data.imageUrl,
-        audioUrl: data.audioUrl,
-        publishedAt: data.publishedAt,
-      },
-      create: data,
-    });
-    persisted += 1;
-  }
-  return persisted;
+  const rows = getDbInstance().prepare("SELECT * FROM articles ORDER BY published_at DESC LIMIT ?").all(limit) as ArticleDbRow[];
+  for (const row of rows) await persistNewsRow(prisma, row);
+  return rows.length;
 }

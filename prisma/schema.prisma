@@ -108,6 +108,12 @@ model News {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
+  feedData    Json? @map("feed_data")
+  playsCount  Int @default(0) @map("plays_count")
+  sharesCount Int @default(0) @map("shares_count")
+  savesCount  Int @default(0) @map("saves_count")
+  reactionsCount Int @default(0) @map("reactions_count")
+
   savedBy        SavedArticle[]
   readingHistory ReadingHistory[]
   reactions      Reaction[]
@@ -171,6 +177,7 @@ model Comment {
   likes     Int      @default(0)
   likedBy   String   @default("[]") @map("liked_by")
   status    String   @default("active")
+  flagReason String? @map("flag_reason")
   flagged   Boolean  @default(false)
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -182,4 +189,41 @@ model Comment {
   @@index([status])
   @@index([flagged])
   @@map("comments")
+}
+
+model MediaAsset {
+  key         String @id
+  contentType String @map("content_type")
+  bytes       Bytes
+  size        Int
+  metadata    String?
+  @@map("media_assets")
+}
+
+model RequestQuota {
+  key     String @id
+  used    Int
+  resetAt DateTime @map("reset_at")
+  @@map("request_quotas")
+}
+
+model FeedSetting {
+  id     String @id
+  active Boolean
+  @@map("feed_settings")
+}
+
+model AdminAccount {
+  id Int @id
+  email String @unique
+  passwordHash String @map("password_hash")
+  @@map("admin_accounts")
+}
+
+model FeedSyncLease {
+  id            String @id
+  token         String?
+  lockedUntil   DateTime? @map("locked_until")
+  lastSuccessAt DateTime? @map("last_success_at")
+  @@map("feed_sync_leases")
 }

@@ -24,16 +24,23 @@ export default function BackupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: `backup-${backupType}`, params: {} }),
       });
-      const data = await res.json();
-      setBackupResults((prev) => ({ ...prev, [backupType]: { status: "success", message: data.message || "Backup completed" } }));
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setBackupResults((prev) => ({ ...prev, [backupType]: { status: "error", message: data.error || `Backup failed (HTTP ${res.status})` } }));
+      } else {
+        const detail = data.data ?? {};
+        const message = detail.backupPath ? `Saved to ${detail.backupPath}` : detail.message || "Backup completed";
+        setBackupResults((prev) => ({ ...prev, [backupType]: { status: "success", message } }));
+      }
     } catch {
       setBackupResults((prev) => ({ ...prev, [backupType]: { status: "error", message: "Backup failed" } }));
+    } finally {
+      setBacking(null);
     }
-    setBacking(null);
   };
 
   const backups = [
-    { key: "database", label: "Database Backup", desc: "Export SQLite database", icon: <Database size={20} className="text-blue-400" />, color: "blue" },
+    { key: "db", label: "Database Backup", desc: "Export SQLite database", icon: <Database size={20} className="text-blue-400" />, color: "blue" },
     { key: "images", label: "Images Backup", desc: "Export AI-generated images", icon: <ImageIcon size={20} className="text-pink-400" />, color: "pink" },
     { key: "audio", label: "Audio Cache Backup", desc: "Export TTS audio files", icon: <Headphones size={20} className="text-purple-400" />, color: "purple" },
   ];

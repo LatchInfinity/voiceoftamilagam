@@ -1,9 +1,10 @@
+import { authenticateMedia, consumeMediaQuota } from "@/lib/auth/media-access";
+import { jsonError } from "@/lib/auth/http";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { buildAudioBulletinFromText } from "@/lib/news-text";
 import {
   buildAudioUrl,
-  deleteCachedAudio,
   getCachedAudioInfo,
   saveCachedAudio,
   validateAudioUrl,
@@ -492,14 +493,14 @@ function isElevenLabsKeyAuthFailure(status: number, rawMessage: string): boolean
     && !/voice/i.test(rawMessage);
 }
 
-export async function GET() {
-  return NextResponse.json(elevenLabsDiagnostics(), {
-    headers: { "Cache-Control": "no-store" },
-  });
-}
-
 export async function POST(request: NextRequest) {
   const startedAt = Date.now();
+  let userId: string;
+  try {
+    userId = await authenticateMedia(request, "narration");
+  } catch (error) {
+    return jsonError(error);
+  }
   try {
     const body = await request.json().catch(() => ({})) as TtsBody;
     const language = body.language || "ta";
@@ -520,9 +521,8 @@ export async function POST(request: NextRequest) {
       startedAt: new Date(startedAt).toISOString(),
     });
 
-    if (body.forceRegenerate) {
-      await deleteCachedAudio(cacheKey);
-    } else {
+    // forceRegenerate skips the cache hit; the cached file is only overwritten after a successful synthesis.
+    if (!body.forceRegenerate) {
       const cached = await getCachedAudioInfo(cacheKey);
       if (cached) {
         return readyAudioResponse(request, cacheKey, cached, "HIT", startedAt);
@@ -533,6 +533,14 @@ export async function POST(request: NextRequest) {
     let lastMessage = "Unable to generate audio";
 
     const elevenLabsKeys = getElevenLabsApiKeys();
+    // Only paid generations count against the hourly quota; cache hits and the browser fallback are free.
+    if (elevenLabsKeys.length > 0) {
+      try {
+        await consumeMediaQuota(userId, "narration");
+      } catch (error) {
+        return jsonError(error);
+      }
+    }
     for (let keyIndex = 0; keyIndex < elevenLabsKeys.length; keyIndex += 1) {
       try {
         console.log("[TTS PROVIDER]", {
@@ -594,13 +602,12 @@ export async function POST(request: NextRequest) {
 
     if (elevenLabsKeys.length === 0) {
       console.log("[AUDIO API RESPONSE]", {
-        status: "error",
+        status: "ready",
         cacheKey,
-        provider: "none",
-        error: "No ElevenLabs API key is configured",
+        provider: "browser",
         elapsedMs: Date.now() - startedAt,
       });
-      return NextResponse.json({ error: "No ElevenLabs API key is configured" }, { status: 501 });
+      return NextResponse.json({ status: "ready", provider: "browser" });
     }
 
     console.log("[AUDIO API RESPONSE]", {
@@ -619,7 +626,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       error,
       attemptedKeys: elevenLabsKeys.length,
-      diagnostics: elevenLabsDiagnostics(),
     }, { status: lastStatus });
   } catch (err) {
     console.log("[AUDIO API RESPONSE]", {

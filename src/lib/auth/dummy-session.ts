@@ -2,7 +2,11 @@ import crypto from "crypto";
 import type { NextRequest, NextResponse } from "next/server";
 import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 import { base64UrlJson, hmac, parseBase64UrlJson, randomToken, timingSafeEqual } from "@/lib/auth/crypto";
-import { AuthError } from "@/lib/auth/session";
+import { AuthError, getAuthSecret } from "@/lib/auth/session";
+import { DEMO_CREDENTIALS, DEMO_EMAIL, isDummyAuthEnabled } from "./demo";
+import { normalizeProfileImage } from "./validation";
+
+export { isDummyAuthEnabled };
 
 const DUMMY_TTL_SECONDS = 60 * 60 * 24 * 7;
 
@@ -12,6 +16,7 @@ interface DummyPayload {
   email: string;
   mobileNumber?: string;
   dateOfBirth?: string;
+  profileImage?: string;
   preferredLanguage: "ta" | "en";
   role: "user";
   createdAt: number;
@@ -19,20 +24,10 @@ interface DummyPayload {
   exp: number;
 }
 
-export function isDummyAuthEnabled(): boolean {
-  if (process.env.KURAL_DUMMY_AUTH === "false") return false;
-  if (process.env.KURAL_DUMMY_AUTH === "true") return true;
-  return process.env.NODE_ENV !== "production" || !process.env.DATABASE_URL;
-}
-
 export function hasValidDummyCsrf(request: NextRequest): boolean {
   const headerToken = request.headers.get("x-csrf-token") || "";
   const cookieToken = request.cookies.get(CSRF_COOKIE_NAME)?.value || "";
   return Boolean(headerToken && cookieToken && headerToken === cookieToken);
-}
-
-function dummySecret(): string {
-  return process.env.AUTH_SECRET || "kural-dev-dummy-auth-secret";
 }
 
 function secureCookie(request?: NextRequest): boolean {
@@ -46,13 +41,13 @@ function dummyUserId(email: string): string {
 
 function signDummyPayload(payload: DummyPayload): string {
   const body = base64UrlJson(payload);
-  const signature = hmac(body, dummySecret());
+  const signature = hmac(body, getAuthSecret());
   return `${body}.${signature}`;
 }
 
 function verifyDummyToken(token: string): DummyPayload | null {
   const [body, signature] = token.split(".");
-  if (!body || !signature || !timingSafeEqual(signature, hmac(body, dummySecret()))) return null;
+  if (!body || !signature || !timingSafeEqual(signature, hmac(body, getAuthSecret()))) return null;
   const payload = parseBase64UrlJson<DummyPayload>(body);
   if (!payload || !payload.email || !payload.id || payload.exp * 1000 <= Date.now()) return null;
   return payload;
@@ -65,6 +60,7 @@ export function createDummyUser(
   createdAt = Date.now(),
   mobileNumber = "",
   dateOfBirth = "",
+  profileImage = "",
 ) {
   const safeName = name.trim() || email.split("@")[0] || "Demo User";
   return {
@@ -75,7 +71,7 @@ export function createDummyUser(
     mobileNumber,
     dateOfBirth,
     hasPassword: false,
-    profileImage: "",
+    profileImage,
     language: preferredLanguage,
     role: "user",
     emailVerified: true,
@@ -95,6 +91,7 @@ export function setDummyAuthCookies(
     email: user.email,
     mobileNumber: user.mobileNumber,
     dateOfBirth: user.dateOfBirth,
+    profileImage: user.profileImage,
     preferredLanguage: user.language,
     role: "user",
     createdAt: user.createdAt,
@@ -122,8 +119,8 @@ export function setDummyAuthCookies(
 export function getDummyAuthUser(request: NextRequest) {
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value || "";
   const payload = token ? verifyDummyToken(token) : null;
-  if (!payload) return null;
-  return createDummyUser(payload.email, payload.name, payload.preferredLanguage, payload.createdAt, payload.mobileNumber || "", payload.dateOfBirth || "");
+  if (!isDummyAuthEnabled() || payload?.email !== DEMO_EMAIL || payload.mobileNumber !== DEMO_CREDENTIALS.mobileNumber) return null;
+  return createDummyUser(payload.email, payload.name, payload.preferredLanguage, payload.createdAt, payload.mobileNumber || "", payload.dateOfBirth || "", normalizeProfileImage(payload.profileImage));
 }
 
 export function authenticateDummyRequest(request: NextRequest, options: { requireCsrf?: boolean } = {}) {

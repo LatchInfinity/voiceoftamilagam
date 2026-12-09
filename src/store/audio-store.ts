@@ -127,6 +127,10 @@ function applyTrack(track: AudioTrack, state: AudioStoreState, openPopup = false
   };
 }
 
+function needsReload(state: AudioStoreState): boolean {
+  return !state.isLoading && state.audioProvider !== "browser" && !state.audioUrl;
+}
+
 export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set, get) => ({
   ...initialState,
 
@@ -146,11 +150,15 @@ export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set,
     }));
   },
 
-  play: () => set((state) => ({
-    isPlaying: Boolean(state.currentTrack),
-    isLoading: state.currentTrack ? state.isLoading : false,
-    error: state.currentTrack ? null : "No audio selected.",
-  })),
+  play: () => set((state) => {
+    // After a failed load or media error nothing is playable; a fresh track object re-runs the provider's load effect.
+    if (state.currentTrack && needsReload(state)) return applyTrack({ ...state.currentTrack }, state);
+    return {
+      isPlaying: Boolean(state.currentTrack),
+      isLoading: state.currentTrack ? state.isLoading : false,
+      error: state.currentTrack ? null : "No audio selected.",
+    };
+  }),
 
   pause: () => set({ isPlaying: false }),
 
@@ -253,13 +261,16 @@ export const useAudioStore = create<AudioStoreState & AudioStoreActions>()((set,
     }));
   },
 
-  replay: () => set((state) => ({
+  replay: () => set((state) => state.currentTrack && needsReload(state) ? {
+    ...applyTrack({ ...state.currentTrack }, state),
+    replayNonce: state.replayNonce + 1,
+  } : {
     requestedSeek: 0,
     currentTime: 0,
     progress: 0,
     isPlaying: Boolean(state.currentTrack),
     replayNonce: state.replayNonce + 1,
-  })),
+  }),
 
   setLanguage: (language) => set((state) => {
     if (state.language === language) return state;

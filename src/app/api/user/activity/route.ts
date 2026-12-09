@@ -1,3 +1,6 @@
+import { permanentArticleRow } from "@/lib/permanent-news";
+import { mapArticleRow } from "@/lib/api-utils";
+import { isDisplayableNewsItem } from "@/lib/news-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { authenticateRequest } from "@/lib/auth/session";
@@ -44,8 +47,15 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
+    const ids = [...new Set([...saved, ...history].map((entry) => entry.articleId))];
+    const rows = await prisma.news.findMany({ where: { id: { in: ids } } });
+    const libraryArticles = rows.map(permanentArticleRow)
+      .filter((row) => row.retention !== "archived")
+      .map((row) => mapArticleRow(row))
+      .filter(isDisplayableNewsItem);
     return NextResponse.json({
       success: true,
+      libraryArticles,
       savedArticles: saved.map((item) => item.articleId),
       readingHistory: history.map((item) => ({ articleId: item.articleId, viewedAt: item.viewedAt.toISOString() })),
       reactions: reactions.reduce<Record<string, "love" | "like">>((acc, item) => {

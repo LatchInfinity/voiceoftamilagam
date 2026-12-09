@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDbInstance } from "@/lib/db";
+import { readFeedRows } from "@/lib/feed-reader";
 import { resolveArticleImage } from "@/lib/article-image";
 import { type ArticleDbRow, errorStack, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsItem } from "@/lib/news-policy";
+import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,11 +19,10 @@ const NO_STORE_HEADERS = {
 
 export async function GET(request: NextRequest) {
   try {
-    const db = getDbInstance();
     const url = new URL(request.url);
     const language = languageFromRequest(request);
     const q = url.searchParams.get("q") || "";
-    const limit = Math.min(50, parseInt(url.searchParams.get("limit") || "20", 10));
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20", 10) || 20));
 
     if (!q.trim()) {
       return NextResponse.json({ articles: [], query: q }, { headers: NO_STORE_HEADERS });
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
       ? [searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm]
       : [searchTerm, searchTerm, searchTerm, searchTerm, searchTerm, searchTerm];
 
-    const rows = db.prepare(`
+    const rows = await readFeedRows<ArticleDbRow>(`
       SELECT id, title, headline, summary, content, source, source_url, source_logo_url,
              english_title, english_headline, english_summary, english_content, translation_provider, translation_updated_at,
              image_url, image_source, ai_image_url, ai_image_prompt, ai_image_generated_at,
@@ -54,8 +54,9 @@ export async function GET(request: NextRequest) {
         AND ${searchWhere}
       ORDER BY published_at DESC
       LIMIT ?
-    `).all(...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, ...searchParams, limit) as ArticleDbRow[];
+    `, ...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, ...searchParams, limit);
 
+    await ensureTamilRows(rows, language);
     const articles = rows.map((row) => mapArticleRow(row, {
       language,
       resolveImage: (article) => resolveArticleImage({

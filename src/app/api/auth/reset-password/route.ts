@@ -12,7 +12,7 @@ import {
   normalizeEmail,
   passwordValidationError,
 } from "@/lib/auth/validation";
-import { isDummyAuthEnabled } from "@/lib/auth/dummy-session";
+import { isDummyAuthEnabled } from "@/lib/auth/demo";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,6 +20,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
+    if (isDummyAuthEnabled()) return NextResponse.json({ success: false, error: "Use the demo mobile number" }, { status: 400, headers: noStoreHeaders() });
     const body = await request.json().catch(() => ({})) as {
       email?: unknown;
       otp?: unknown;
@@ -50,9 +51,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!isPrismaConfigured()) {
-      if (isDummyAuthEnabled()) {
-        return NextResponse.json({ success: true, dummy: true }, { headers: noStoreHeaders() });
-      }
       return NextResponse.json(
         { success: false, error: "PostgreSQL is not configured" },
         { status: 503, headers: noStoreHeaders() },

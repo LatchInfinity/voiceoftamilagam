@@ -33,6 +33,7 @@ interface GoogleTranslateResponse {
 }
 
 const MAX_GOOGLE_BATCH_CHARS = 24000;
+const TRANSLATED_BODY_CHARS = 700;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const translationCache = new Map<string, { value: string; expiresAt: number }>();
 
@@ -40,12 +41,17 @@ function googleTranslateApiKey(): string {
   return process.env.GOOGLE_TRANSLATE_API_KEY || process.env.GOOGLE_CLOUD_TRANSLATE_API_KEY || "";
 }
 
-function cacheKey(text: string): string {
-  return `ta:en:${text}`;
+/** Without a key, English text for Tamil stories is only a generic placeholder. */
+export function hasMachineTranslation(): boolean {
+  return Boolean(googleTranslateApiKey());
 }
 
-function getCachedTranslation(text: string): string | null {
-  const key = cacheKey(text);
+function cacheKey(text: string, pair = "ta:en"): string {
+  return `${pair}:${text}`;
+}
+
+function getCachedTranslation(text: string, pair?: string): string | null {
+  const key = cacheKey(text, pair);
   const cached = translationCache.get(key);
   if (!cached) return null;
   if (cached.expiresAt <= Date.now()) {
@@ -55,8 +61,8 @@ function getCachedTranslation(text: string): string | null {
   return cached.value;
 }
 
-function setCachedTranslation(text: string, value: string): void {
-  translationCache.set(cacheKey(text), { value, expiresAt: Date.now() + CACHE_TTL_MS });
+function setCachedTranslation(text: string, value: string, pair?: string): void {
+  translationCache.set(cacheKey(text, pair), { value, expiresAt: Date.now() + CACHE_TTL_MS });
 }
 
 function normalizeGoogleError(raw: string): string {
@@ -93,13 +99,19 @@ function localArticleTranslation(input: ArticleTranslationInput): ArticleTransla
   };
 }
 
-async function translateTextsWithGoogle(texts: string[], apiKey: string): Promise<string[]> {
+async function translateTextsWithGoogle(
+  texts: string[],
+  apiKey: string,
+  source: "ta" | "en" = "ta",
+  target: "ta" | "en" = "en",
+): Promise<string[]> {
+  const pair = `${source}:${target}`;
   const results = new Array<string>(texts.length);
   const uncachedIndexes: number[] = [];
   let uncachedChars = 0;
 
   texts.forEach((text, index) => {
-    const cached = getCachedTranslation(text);
+    const cached = getCachedTranslation(text, pair);
     if (cached) {
       results[index] = cached;
     } else if (uncachedChars + text.length <= MAX_GOOGLE_BATCH_CHARS) {
@@ -116,8 +128,8 @@ async function translateTextsWithGoogle(texts: string[], apiKey: string): Promis
       headers: { "Content-Type": "application/json; charset=utf-8" },
       body: JSON.stringify({
         q: uncachedIndexes.map((index) => texts[index]),
-        source: "ta",
-        target: "en",
+        source,
+        target,
         format: "text",
       }),
       cache: "no-store",
@@ -131,10 +143,11 @@ async function translateTextsWithGoogle(texts: string[], apiKey: string): Promis
     const translations = data.data?.translations || [];
     uncachedIndexes.forEach((sourceIndex, chunkIndex) => {
       const translated = cleanNewsText(translations[chunkIndex]?.translatedText || texts[sourceIndex], {
-        maxLength: Math.max(texts[sourceIndex].length * 2, 240),
+        // Tamil script needs far more characters than the English it translates.
+        maxLength: Math.max(texts[sourceIndex].length * (target === "ta" ? 3 : 2), 240),
       });
       results[sourceIndex] = translated;
-      setCachedTranslation(texts[sourceIndex], translated);
+      setCachedTranslation(texts[sourceIndex], translated, pair);
     });
   }
 
@@ -147,31 +160,75 @@ export async function translateArticleToEnglish(input: ArticleTranslationInput):
   if (!apiKey) return local;
 
   const title = cleanNewsTitle(input.headline || input.title);
-  const summary = cleanNewsText(input.summary || input.content || title, { maxLength: 760 });
-  const content = cleanNewsText(input.content || summary || title, { maxLength: 1600 });
-  const sourceTexts = [title, summary, content];
+  // The summary is normally the opening of the content, so translate one passage and use it for both.
+  // ~700 characters covers the English summary and a 30 second narration while keeping the billed
+  // characters per article low (Google charges per character sent).
+  const longer = (input.content || "").length >= (input.summary || "").length ? input.content : input.summary;
+  const body = cleanNewsText(longer || title, { maxLength: TRANSLATED_BODY_CHARS });
+  const sourceTexts = [title, body];
 
   if (!sourceTexts.some(isMostlyTamil)) return {
     englishTitle: title,
     englishHeadline: title,
-    englishSummary: summary,
-    englishContent: content,
+    englishSummary: cleanNewsText(body, { maxLength: 520 }),
+    englishContent: cleanNewsText(input.content || body, { maxLength: 5000 }),
     provider: "google",
     translatedAt: new Date().toISOString(),
   };
 
   try {
     const translated = await translateTextsWithGoogle(sourceTexts, apiKey);
+    if (isMostlyTamil(translated[0] || "") && isMostlyTamil(translated[1] || "")) throw new Error("Translation returned Tamil text");
     return {
       englishTitle: cleanNewsTitle(translated[0] || local.englishTitle),
       englishHeadline: cleanNewsTitle(translated[0] || local.englishHeadline),
       englishSummary: cleanNewsText(translated[1] || local.englishSummary, { maxLength: 520 }),
-      englishContent: cleanNewsText(translated[2] || translated[1] || local.englishContent, { maxLength: 1200 }),
+      englishContent: cleanNewsText(translated[1] || local.englishContent, { maxLength: 1200 }),
       provider: "google",
       translatedAt: new Date().toISOString(),
     };
   } catch (error) {
     console.warn("[TRANSLATION FALLBACK]", error instanceof Error ? error.message : String(error));
     return local;
+  }
+}
+
+export interface TamilArticleText {
+  title: string;
+  summary: string;
+  content: string;
+}
+
+/**
+ * Tamil text for a story published in English (The Hindu, DT Next, The Commune…),
+ * so readers who chose Tamil see and hear it in Tamil. Like the English direction,
+ * only the headline and the opening ~700 characters are sent: enough for the card
+ * summary and the 30 second narration, and it keeps the billed characters low.
+ * Returns null when there is no key, the story is already Tamil, or translation fails.
+ */
+export async function translateArticleToTamil(input: { title: string; summary?: string; content?: string }): Promise<TamilArticleText | null> {
+  const apiKey = googleTranslateApiKey();
+  if (!apiKey) return null;
+
+  const title = cleanNewsTitle(input.title);
+  const longer = (input.content || "").length >= (input.summary || "").length ? input.content : input.summary;
+  const body = cleanNewsText(longer || title, { maxLength: TRANSLATED_BODY_CHARS });
+  // Decide by the headline: an English story often quotes a Tamil name in its body, and
+  // isMostlyTamil() is true for any Tamil letter, so checking the body would skip it.
+  if (!title || isMostlyTamil(title)) return null;
+
+  try {
+    const [tamilTitle, tamilBody] = await translateTextsWithGoogle([title, body], apiKey, "en", "ta");
+    if (!isMostlyTamil(tamilTitle || "")) throw new Error("Translation returned no Tamil text");
+    // Hashtag-only video posts translate to no Tamil body: use the Tamil headline instead.
+    const text = isMostlyTamil(tamilBody || "") ? tamilBody : tamilTitle;
+    return {
+      title: cleanNewsTitle(tamilTitle),
+      summary: cleanNewsText(text, { maxLength: 520 }),
+      content: cleanNewsText(text, { maxLength: 5000 }),
+    };
+  } catch (error) {
+    console.warn("[TAMIL TRANSLATION SKIPPED]", error instanceof Error ? error.message : String(error));
+    return null;
   }
 }

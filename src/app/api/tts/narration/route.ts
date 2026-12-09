@@ -1,3 +1,5 @@
+import { authorizeMedia } from "@/lib/auth/media-access";
+import { jsonError } from "@/lib/auth/http";
 import { NextRequest, NextResponse } from "next/server";
 import { generateTamilTtsNarration } from "@/lib/analyze-with-groq";
 
@@ -13,6 +15,11 @@ interface NarrationBody {
 }
 
 export async function POST(request: NextRequest) {
+  try {
+    await authorizeMedia(request, "narration");
+  } catch (error) {
+    return jsonError(error);
+  }
   try {
     const body = await request.json().catch(() => ({})) as NarrationBody;
     const narration = await generateTamilTtsNarration({

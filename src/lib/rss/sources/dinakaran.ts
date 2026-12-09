@@ -20,5 +20,7 @@ export const dinakaran: RSSSourceConfig = {
     dateSelector: "time, .entry-date, .post-date, .date",
     dateParse: parseRelativeDate,
     linkPrefix: "https://www.dinakaran.com",
+    // Article URLs look like /news/<slug>/ or /news/<section>/<slug>/
+    articleUrlPattern: /^\/news\/(?:[a-z_]+\/)?[a-z0-9_-]{15,}\/?$/,
   },
 };

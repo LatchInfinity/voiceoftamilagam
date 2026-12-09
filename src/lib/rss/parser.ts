@@ -6,6 +6,7 @@ import { cleanNewsText, cleanNewsTitle } from "@/lib/news-text";
 
 const parser = new Parser({
   timeout: 15000,
+  customFields: { item: [["source", "rssSource"]] },
   headers: {
     "User-Agent": "Kural/1.0 (Tamil Nadu RSS Aggregator; +https://kural.app)",
     "Accept": "application/rss+xml, application/xml, text/xml, */*",
@@ -15,6 +16,7 @@ const parser = new Parser({
 
 export interface ParsedArticle {
   title: string;
+  publisher?: string;
   summary: string;
   content: string;
   link: string;
@@ -67,7 +69,11 @@ function pickMediaUrl(item: LooseRSSItem): string {
   );
 }
 
-function normalizeArticle(item: LooseRSSItem): ParsedArticle {
+function normalizeArticle(item: LooseRSSItem, syndicated: boolean): ParsedArticle {
+  const rssSource = asRecord(item.rssSource);
+  const publisher = syndicated ? cleanNewsText(firstString(rssSource?._, item.rssSource), { maxLength: 100 }) : "";
+  const rawTitle = firstString(item.title);
+  const suffix = ` - ${publisher}`;
   const rawContent = firstString(item["content:encoded"], item.content, item.contentSnippet, item.summary, item.description);
   const rawSummary = firstString(item.contentSnippet, item.summary, item.description, rawContent);
   const categories = Array.isArray(item.categories)
@@ -75,7 +81,8 @@ function normalizeArticle(item: LooseRSSItem): ParsedArticle {
     : [];
 
   return {
-    title: cleanNewsTitle(firstString(item.title)),
+    title: cleanNewsTitle(publisher && rawTitle.endsWith(suffix) ? rawTitle.slice(0, -suffix.length) : rawTitle),
+    publisher: publisher || undefined,
     summary: cleanNewsText(rawSummary, { maxLength: 500 }),
     content: cleanNewsText(rawContent || rawSummary, { maxLength: 5000 }),
     link: firstString(item.link, item.guid),
@@ -92,8 +99,9 @@ async function fetchRSS(source: RSSSourceConfig): Promise<FeedResult> {
   }
 
   const feed = await parser.parseURL(source.feedUrl);
+  const syndicated = new URL(source.feedUrl).hostname === "news.google.com";
   const articles = (feed.items || [])
-    .map((item) => normalizeArticle(item as LooseRSSItem))
+    .map((item) => normalizeArticle(item as unknown as LooseRSSItem, syndicated))
     .filter((article) => article.title && article.link);
 
   return { source, articles, error: null };

@@ -1,4 +1,5 @@
 import type { User } from "@prisma/client";
+import { DEMO_CREDENTIALS, DEMO_READER_ID } from "./demo";
 
 export function toPublicUser(user: User) {
   return {
@@ -6,7 +7,7 @@ export function toPublicUser(user: User) {
     username: user.name,
     name: user.name,
     email: user.email,
-    mobileNumber: user.mobileNumber || "",
+    mobileNumber: user.id === DEMO_READER_ID ? DEMO_CREDENTIALS.mobileNumber : user.mobileNumber || "",
     dateOfBirth: user.dateOfBirth?.toISOString().slice(0, 10) || "",
     hasPassword: Boolean(user.passwordHash),
     profileImage: user.profileImage || "",

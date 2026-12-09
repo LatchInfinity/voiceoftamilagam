@@ -1,5 +1,7 @@
 "use client";
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
+import { authJsonFetch } from "@/lib/client-auth";
+import type { Comment } from "@/types";
 import { useAppStore } from "@/store/app-store";
 import { useUserStore } from "@/store/user-store";
 import { Heart } from "lucide-react";
@@ -16,6 +18,29 @@ function computeEngagementScore(c: { likes?: number; replies?: unknown[]; timest
 export default function CommentsSection({ newsId }: { newsId: string }) {
   const [commentText, setCommentText] = useState("");
   const currentUser = useUserStore((s) => s.currentUser);
+  const userId = currentUser?.id;
+  useEffect(() => {
+    if (!userId) return;
+    const controller = new AbortController();
+    const initial = useAppStore.getState().comments[newsId];
+    void authJsonFetch<{ comments: Comment[] }>(`/api/user/comments?articleId=${encodeURIComponent(newsId)}`, { signal: controller.signal })
+      .then(({ comments }) => {
+        if (controller.signal.aborted || useAppStore.getState().comments[newsId] !== initial) return;
+        // Likes are device-local. Keep them for comments that are still visible after moderation.
+        const retainLikes = (visible: Comment[], previous: Comment[]): Comment[] => {
+          const byId = new Map(previous.map((item) => [item.id, item]));
+          return visible.map((item) => {
+            const cached = byId.get(item.id);
+            return cached ? { ...item, likes: cached.likes, likedBy: cached.likedBy,
+              replies: retainLikes(item.replies, cached.replies) } : item;
+          });
+        };
+        useAppStore.setState((state) => ({
+          comments: { ...state.comments, [newsId]: retainLikes(comments, initial || []) },
+        }));
+      }).catch(() => {});
+    return () => controller.abort();
+  }, [newsId, userId]);
   const charLimit = 500;
   const storeComments = useAppStore((s) => s.comments);
   const addStoreComment = useAppStore((s) => s.addComment);

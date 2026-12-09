@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
+import { getPrisma } from "@/lib/prisma";
 import path from "path";
 import { getDbInstance } from "@/lib/db";
 import { syncAllFeeds, syncSingleSource } from "@/lib/rss/sync";
@@ -24,7 +25,6 @@ interface ActionResult {
 }
 
 function isAuthorized(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
   const cookieName = getSessionCookieName();
   const sessionId = request.cookies.get(cookieName)?.value;
   return validateSession(sessionId);
@@ -57,6 +57,10 @@ async function handleToggleFeed(params: Record<string, unknown>): Promise<Action
   if (!feedId || typeof active !== "boolean") {
     return { success: false, error: "feedId and active are required" };
   }
+  if (process.env.VERCEL && RSS_SOURCES.some((source) => source.id === feedId)) {
+    await getPrisma().feedSetting.upsert({ where: { id: feedId }, create: { id: feedId, active }, update: { active } });
+    return { success: true, data: { feedId, active } };
+  }
   const db = getDbInstance();
   const existing = db.prepare("SELECT id FROM rss_sources WHERE id = ?").get(feedId);
   if (!existing) {
@@ -81,9 +85,12 @@ async function handleManualSync(params: Record<string, unknown>): Promise<Action
 }
 
 async function handleDeleteArticle(params: Record<string, unknown>): Promise<ActionResult> {
-  const articleId = params.articleId as string | undefined;
-  if (!articleId) {
-    return { success: false, error: "articleId is required" };
+  const articleId = params.articleId;
+  if (typeof articleId !== "string" || !articleId) return { success: false, error: "articleId is required" };
+  if (process.env.VERCEL) {
+    const db = getPrisma();
+    const { count } = await db.news.deleteMany({ where: { id: articleId } });
+    return count ? { success: true, data: { deletedId: articleId } } : { success: false, error: "Article not found" };
   }
   const db = getDbInstance();
   const existing = db.prepare("SELECT id FROM articles WHERE id = ?").get(articleId) as { id: string } | undefined;
@@ -95,9 +102,12 @@ async function handleDeleteArticle(params: Record<string, unknown>): Promise<Act
 }
 
 async function handleHideArticle(params: Record<string, unknown>): Promise<ActionResult> {
-  const articleId = params.articleId as string | undefined;
-  if (!articleId) {
-    return { success: false, error: "articleId is required" };
+  const articleId = params.articleId;
+  if (typeof articleId !== "string" || !articleId) return { success: false, error: "articleId is required" };
+  if (process.env.VERCEL) {
+    const db = getPrisma();
+    const count = await db.$executeRaw`UPDATE news SET feed_data = COALESCE(feed_data, '{}'::jsonb) || '{"retention":"archived"}'::jsonb WHERE id = ${articleId}`;
+    return count ? { success: true, data: { hiddenId: articleId } } : { success: false, error: "Article not found" };
   }
   const db = getDbInstance();
   const existing = db.prepare("SELECT id FROM articles WHERE id = ?").get(articleId) as { id: string } | undefined;
@@ -217,7 +227,8 @@ async function handleBackupDb(): Promise<ActionResult> {
   const backupDir = path.join(dbDir, "backups");
   if (!fs.existsSync(backupDir)) fs.mkdirSync(backupDir, { recursive: true });
   const backupPath = path.join(backupDir, `kural-db-${timestamp}.db`);
-  fs.copyFileSync(dbPath, backupPath);
+  // SQLite online backup: includes pages still in the WAL and gives a consistent snapshot.
+  await getDbInstance().backup(backupPath);
   const stats = fs.statSync(backupPath);
   return { success: true, data: { backupPath, sizeBytes: stats.size, type: "database" } };
 }

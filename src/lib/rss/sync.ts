@@ -6,13 +6,31 @@ import { filterTamilNadu } from "./tn-filter";
 import { sseManager } from "@/lib/sse";
 import { NEWS_RETENTION_HOURS } from "@/lib/news-config";
 import { backfillArticleVideos, resolveArticleVideo } from "@/lib/news-video";
-import { getArticleTopicImage } from "@/lib/ai-image-url";
-import { ensureCachedAiImage } from "@/lib/ai-image-cache";
-import { translateArticleToEnglish } from "@/lib/news-translation";
+import { illustrationUrl, resolveNewsIllustrationKey } from "@/lib/news-illustration";
+import { translateArticleToEnglish, translateArticleToTamil } from "@/lib/news-translation";
+import { enrichArticleContent, needsFullContent } from "./article-content";
+import { backfillStoredArticleText } from "./content-backfill";
+import { isMostlyTamil } from "@/lib/news-text";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { ensurePermanentNews } from "@/lib/permanent-news";
 
+/** Pick the editorial illustration that matches this specific story at ingest time. */
+function articleIllustration(article: ParsedArticle, category: string, retention: string): { url: string; prompt: string } {
+  const key = resolveNewsIllustrationKey({
+    headline: article.title,
+    title: article.title,
+    summary: article.summary,
+    content: article.content,
+    category,
+    keywords: article.categories,
+    isBreaking: retention === "breaking",
+  });
+  return { url: illustrationUrl(key), prompt: `illustration:${key}` };
+}
+
 const RSS_SYNC_CONCURRENCY = 4;
+/** Page fetches per source per sync for items whose feed gave only a headline. */
+const MAX_CONTENT_FETCHES_PER_SOURCE = 15;
 export const RSS_AUTO_SYNC_MIN_INTERVAL_MS = 10 * 60 * 1000;
 const RSS_SYNC_LOCK_STALE_MS = 15 * 60 * 1000;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -88,16 +106,35 @@ function generateId(): string {
   return crypto.randomUUID();
 }
 
+function articleOrigin(article: ParsedArticle, feed: RSSSourceConfig) {
+  return {
+    source: feed.publisher || article.publisher || feed.name,
+    sourceLogoUrl: article.publisher && !feed.publisher ? "" : feed.logoUrl,
+    language: isMostlyTamil(`${article.title} ${article.summary}`) ? "ta" : "en",
+  };
+}
+
 async function persistArticlePermanently(articleId: string): Promise<void> {
-  if (!isPrismaConfigured()) return;
+  if (!isPrismaConfigured() && !process.env.VERCEL) return;
   try {
     await ensurePermanentNews(getPrisma(), articleId);
   } catch (err: unknown) {
+    if (process.env.VERCEL) {
+      getDbInstance().prepare("DELETE FROM articles WHERE id = ?").run(articleId);
+      throw err;
+    }
     console.warn("[RSS] PostgreSQL news persistence skipped", {
       articleId,
       error: errorMessage(err),
     });
   }
+}
+
+async function isStoredInSharedFeed(url: string, hash: string): Promise<boolean> {
+  if (!process.env.VERCEL) return false;
+  return Boolean(await getPrisma().news.findUnique({
+    where: url ? { sourceUrl: url } : { id: hash }, select: { id: true },
+  }));
 }
 
 function isDuplicateByHash(db: ReturnType<typeof getDbInstance>, hash: string): boolean {
@@ -127,10 +164,10 @@ function normalizeDuplicateText(value: string): string {
     .slice(0, 260);
 }
 
-function duplicateSimilarity(a: string, b: string): number {
+function duplicateSimilarity(a: string, b: string, minTokens = 1): number {
   const left = new Set(normalizeDuplicateText(a).split(" ").filter((token) => token.length > 2));
   const right = new Set(normalizeDuplicateText(b).split(" ").filter((token) => token.length > 2));
-  if (left.size === 0 || right.size === 0) return 0;
+  if (Math.min(left.size, right.size) < minTokens) return 0;
   let overlap = 0;
   for (const token of left) {
     if (right.has(token)) overlap++;
@@ -138,23 +175,56 @@ function duplicateSimilarity(a: string, b: string): number {
   return overlap / Math.min(left.size, right.size);
 }
 
-function isDuplicateByTitle(db: ReturnType<typeof getDbInstance>, title: string, bodyText: string): boolean {
+const TITLE_DEDUP_WINDOW_MS = 36 * 60 * 60 * 1000;
+
+function isDuplicateByTitle(db: ReturnType<typeof getDbInstance>, title: string, bodyText: string, publishedAt?: Date): boolean {
   const normalized = normalizeDuplicateText(title).slice(0, 120);
-  const twoDaysAgo = new Date(Date.now() - NEWS_RETENTION_HOURS * 60 * 60 * 1000).toISOString();
+  // Compare with stories published around this item's own time, not just the newest
+  // rows: the same story arrives hours apart via the publisher feed and Google News.
+  const center = publishedAt && !Number.isNaN(publishedAt.getTime()) ? publishedAt.getTime() : Date.now();
+  const from = new Date(center - TITLE_DEDUP_WINDOW_MS).toISOString();
+  const to = new Date(center + TITLE_DEDUP_WINDOW_MS).toISOString();
+  const centerIso = new Date(center).toISOString();
+  // English-source stories are stored in Tamil, with the original headline in english_title.
+  if (db.prepare("SELECT 1 FROM articles WHERE (title = ? OR english_title = ?) AND published_at BETWEEN ? AND ? LIMIT 1").get(title, title, from, to)) return true;
   const rows = db.prepare(`
-    SELECT id, title, summary, content FROM articles
-    WHERE retention != 'archived' AND published_at >= ?
-    ORDER BY published_at DESC LIMIT 100
-  `).all(twoDaysAgo) as { id: string; title: string; summary: string | null; content: string | null }[];
+    SELECT id, title, summary, content, english_title, english_summary FROM articles
+    WHERE retention != 'archived' AND published_at BETWEEN ? AND ?
+    ORDER BY ABS(julianday(published_at) - julianday(?)) LIMIT 500
+  `).all(from, to, centerIso) as {
+    id: string; title: string; summary: string | null; content: string | null;
+    english_title: string | null; english_summary: string | null;
+  }[];
   for (const row of rows) {
-    const existing = normalizeDuplicateText(row.title).slice(0, 120);
-    if (!normalized || !existing) continue;
-    if (normalized === existing) return true;
-    if (normalized.includes(existing) || existing.includes(normalized)) return true;
-    if (duplicateSimilarity(normalized, existing) >= 0.72) return true;
-    if (duplicateSimilarity(`${title} ${bodyText}`, `${row.title} ${row.summary || ""} ${row.content || ""}`) >= 0.82) return true;
+    const candidates = [
+      { title: row.title, body: `${row.summary || ""} ${row.content || ""}` },
+      { title: row.english_title || "", body: row.english_summary || "" },
+    ];
+    for (const candidate of candidates) {
+      const existing = normalizeDuplicateText(candidate.title).slice(0, 120);
+      if (!normalized || !existing) continue;
+      if (normalized === existing) return true;
+      // A one- or two-word title ("Salem", "நாமக்கல்") is contained in many unrelated
+      // headlines from the same place; only compare such titles exactly.
+      const comparableTitles = Math.min(normalized.split(" ").length, existing.split(" ").length) >= 3;
+      if (comparableTitles && (normalized.includes(existing) || existing.includes(normalized))) return true;
+      if (comparableTitles && duplicateSimilarity(normalized, existing) >= 0.72) return true;
+      if (duplicateSimilarity(`${title} ${bodyText}`, `${candidate.title} ${candidate.body}`, 8) >= 0.82) return true;
+    }
   }
   return false;
+}
+
+// Sources sync concurrently, so another worker may have stored the same story while
+// this one awaited content/translation. better-sqlite3 is synchronous, so a check run
+// right before the insert cannot interleave with another worker's insert.
+function isStoredSinceCheck(
+  db: ReturnType<typeof getDbInstance>,
+  article: { title: string; link: string; summary?: string; content?: string },
+  publishedAt: Date,
+): boolean {
+  return isDuplicateByUrl(db, article.link)
+    || isDuplicateByTitle(db, article.title, `${article.summary || ""} ${article.content || ""}`, publishedAt);
 }
 
 function runRetention(db: ReturnType<typeof getDbInstance>): { expired: number; blocked: number } {
@@ -249,8 +319,7 @@ function seedSources(db: ReturnType<typeof getDbInstance>): void {
       feed_url = excluded.feed_url,
       website_url = excluded.website_url,
       logo_url = excluded.logo_url,
-      category = excluded.category,
-      active = excluded.active
+      category = excluded.category
   `);
 
   for (const src of RSS_SOURCES) {
@@ -313,14 +382,11 @@ function readLastSuccessfulSyncMetadata(db: ReturnType<typeof getDbInstance>): R
 
 function hasFreshSuccessfulSync(db: ReturnType<typeof getDbInstance>, maxAgeMs: number): boolean {
   const row = db.prepare(`
-    SELECT id
-    FROM sync_logs
-    WHERE source_id IS NULL
-      AND status = 'success'
-      AND completed_at IS NOT NULL
-      AND julianday(completed_at) >= julianday('now') - ?
-    ORDER BY completed_at DESC
-    LIMIT 1
+    SELECT id FROM (
+      SELECT id, status, completed_at FROM sync_logs
+      WHERE source_id IS NULL AND completed_at IS NOT NULL
+      ORDER BY completed_at DESC, rowid DESC LIMIT 1
+    ) WHERE status = 'success' AND julianday(completed_at) >= julianday('now') - ?
   `).get(ageInDays(maxAgeMs));
   return !!row;
 }
@@ -412,6 +478,11 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
   ensureSchema();
   const db = getDbInstance();
   seedSources(db);
+  if (process.env.VERCEL) {
+    const settings = await getPrisma().feedSetting.findMany();
+    const update = db.prepare("UPDATE rss_sources SET active = ? WHERE id = ?");
+    for (const setting of settings) update.run(Number(setting.active), setting.id);
+  }
   const initialCleanup = cleanupStoredArticles(db);
 
   const sourceResults: RssSyncSourceResult[] = [];
@@ -420,7 +491,9 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
   let totalFound = 0;
   let totalFiltered = 0;
 
-  const activeSources = RSS_SOURCES.filter((source) => source.active);
+  const enabled = db.prepare("SELECT id FROM rss_sources WHERE active = 1").all() as { id: string }[];
+  const enabledIds = new Set(enabled.map((row) => row.id));
+  const activeSources = RSS_SOURCES.filter((source) => enabledIds.has(source.id));
   let nextSourceIndex = 0;
   const workerCount = Math.min(RSS_SYNC_CONCURRENCY, activeSources.length);
   const workers = Array.from({ length: workerCount }, async () => {
@@ -453,15 +526,17 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
         let articlesNew = 0;
         let articlesDuplicate = 0;
         let articlesFiltered = 0;
+        let contentFetches = 0;
 
         for (const article of result.articles) {
         if (!article.title) continue;
+        const origin = articleOrigin(article, source);
 
         const filterResult = filterTamilNadu({
           title: article.title,
           summary: article.summary,
           content: `${article.content} ${article.categories.join(" ")}`,
-          source: source.name,
+          source: origin.source,
           category: source.category,
         });
 
@@ -473,13 +548,13 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
 
         const sourceGuid = article.guid || "";
         const hash = contentHash(article);
-        if (isDuplicateByHash(db, hash)) {
+        if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash)) {
           console.log("Duplicate Article (content_hash)", article.title);
           articlesDuplicate++;
           continue;
         }
 
-        if (isDuplicateByGuid(db, source.name, sourceGuid)) {
+        if (isDuplicateByGuid(db, origin.source, sourceGuid)) {
           console.log("Duplicate Article (guid)", article.title);
           articlesDuplicate++;
           continue;
@@ -491,13 +566,13 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           continue;
         }
 
-        if (isDuplicateByTitle(db, article.title, `${article.summary || ""} ${article.content || ""}`)) {
+        const publishedDate = new Date(article.pubDate);
+        if (isDuplicateByTitle(db, article.title, `${article.summary || ""} ${article.content || ""}`, publishedDate)) {
           console.log("Duplicate Article (title match)", article.title);
           articlesDuplicate++;
           continue;
         }
 
-        const publishedDate = new Date(article.pubDate);
         const now = new Date();
         const hoursAgo = (now.getTime() - publishedDate.getTime()) / (1000 * 60 * 60);
         if (Number.isNaN(hoursAgo) || hoursAgo > NEWS_RETENTION_HOURS) {
@@ -511,32 +586,19 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
         } else {
           retention = "recent";
         }
+        // The feed gave only a headline: read the story from the publisher's page.
+        if (contentFetches < MAX_CONTENT_FETCHES_PER_SOURCE && needsFullContent(article)) {
+          contentFetches++;
+          Object.assign(article, await enrichArticleContent(article));
+        }
 
-        const topicImage = getArticleTopicImage({
-          headline: article.title,
-          title: article.title,
-          summary: article.summary,
-          content: article.content,
-          category: filterResult.category,
-          district: filterResult.district,
-          source: source.name,
-          keywords: article.categories,
-        });
-        const warmedImage = await ensureCachedAiImage({
-          topicKey: topicImage.topicKey,
-          prompt: topicImage.prompt,
-        });
-        console.log(`[IMAGE] TOPIC_CACHE topic=${topicImage.topicKey} cached=${warmedImage.cached} generated=${warmedImage.generated} error=${warmedImage.error || "none"}`);
-        const aiImage = {
-          url: topicImage.url,
-          prompt: topicImage.prompt,
-        };
+        const aiImage = articleIllustration(article, filterResult.category, retention);
         const finalImageUrl = aiImage.url;
-        const imageSource = "ai";
+        const imageSource = "illustration";
 
         console.log(`[IMAGE] STORE id=${"(pending)"} title="${article.title.slice(0, 60)}" category=${filterResult.category} image_source=${imageSource} source_url=${article.imageUrl ? article.imageUrl.slice(0, 60) : "none"} ai_url=${aiImage.url.slice(0, 60)}`);
 
-        const articleId = generateId();
+        const articleId = process.env.VERCEL ? (article.link ? crypto.createHash("sha256").update(article.link).digest("hex") : hash) : generateId();
         const video = resolveArticleVideo({
           id: articleId,
           title: article.title,
@@ -548,6 +610,11 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           keywords: article.categories,
           thumbnailUrl: aiImage.url || finalImageUrl,
         });
+        if (isStoredSinceCheck(db, article, publishedDate)) {
+          console.log("Duplicate Article (stored by another worker)", article.title);
+          articlesDuplicate++;
+          continue;
+        }
         const translation = await translateArticleToEnglish({
           title: article.title,
           headline: article.title,
@@ -555,23 +622,31 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           content: article.content,
           category: filterResult.category,
         });
+        // English-language sources: readers who chose Tamil get the story in Tamil.
+        const tamil = origin.language === "en"
+          ? await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content })
+          : null;
+        if (isStoredSinceCheck(db, article, publishedDate)) {
+          console.log("Duplicate Article (stored by another worker)", article.title);
+          articlesDuplicate++;
+          continue;
+        }
 
         const inserted = insertArticle(db, {
           id: articleId,
-          title: article.title,
-          headline: article.title,
-          summary: article.summary,
-          content: article.content,
+          title: tamil?.title || article.title,
+          headline: tamil?.title || article.title,
+          summary: tamil?.summary || article.summary,
+          content: tamil?.content || article.content,
           englishTitle: translation.englishTitle,
           englishHeadline: translation.englishHeadline,
           englishSummary: translation.englishSummary,
           englishContent: translation.englishContent,
           translationProvider: translation.provider,
           translationUpdatedAt: translation.translatedAt,
-          source: source.name,
+          ...origin,
           sourceUrl: article.link,
           sourceGuid,
-          sourceLogoUrl: source.logoUrl,
           imageUrl: finalImageUrl,
           imageSource,
           aiImageUrl: aiImage.url,
@@ -586,7 +661,6 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
           district: filterResult.district,
           category: filterResult.category,
           publishedAt: publishedDate.toISOString(),
-          language: "ta",
           contentHash: hash,
           retention,
         });
@@ -624,6 +698,19 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
     }
   });
   await Promise.all(workers);
+  if (sourceResults.length && sourceResults.every((source) => source.status === "error")) {
+    throw new Error("All RSS sources failed");
+  }
+
+  // Stored items from before content fetching existed, or whose page fetch hit this sync's cap.
+  if (!process.env.VERCEL) {
+    try {
+      const textBackfill = await backfillStoredArticleText(db, { maxFetches: 40, timeBudgetMs: 60_000 });
+      console.log(`[RSS] article text backfill`, textBackfill);
+    } catch (err: unknown) {
+      console.warn("[RSS] article text backfill failed", errorMessage(err));
+    }
+  }
 
   const videosBackfilled = backfillArticleVideos(db);
   const finalCleanup = runRetention(db);
@@ -677,6 +764,38 @@ async function runSyncPipeline(syncId: string): Promise<RssSyncResult> {
 }
 
 export async function syncAllFeeds(options: SyncAllFeedsOptions = {}): Promise<RssSyncResult> {
+  if (!process.env.VERCEL) return syncLocalFeeds(options);
+  const prisma = getPrisma();
+  const token = generateId();
+  const cutoff = new Date(Date.now() - RSS_AUTO_SYNC_MIN_INTERVAL_MS);
+  const lockedUntil = new Date(Date.now() + RSS_SYNC_LOCK_STALE_MS);
+  const acquired = await prisma.$executeRaw`
+    INSERT INTO feed_sync_leases (id, token, locked_until) VALUES ('rss', ${token}, ${lockedUntil})
+    ON CONFLICT (id) DO UPDATE SET token = EXCLUDED.token, locked_until = EXCLUDED.locked_until
+    WHERE (feed_sync_leases.locked_until IS NULL OR feed_sync_leases.locked_until <= CURRENT_TIMESTAMP)
+      AND (${!options.skipIfFresh} OR feed_sync_leases.last_success_at IS NULL OR feed_sync_leases.last_success_at < ${cutoff})`;
+  if (!acquired) {
+    const lease = await prisma.feedSyncLease.findUnique({ where: { id: "rss" } });
+    const busy = Boolean(lease?.token);
+    return skippedSyncResult(busy ? "already_running" : "skipped", busy ? "lock_held" : "recent_success", {
+      lastSyncStarted: null, lastSyncCompleted: lease?.lastSuccessAt?.toISOString() || null, articlesAdded: 0, articlesSkipped: 0,
+    });
+  }
+  let lastSuccessAt: Date | null | undefined;
+  try {
+    const result = await syncLocalFeeds({ ...options, skipIfFresh: false });
+    if (result.status === "success") lastSuccessAt = new Date();
+    return result;
+  } catch (error) {
+    lastSuccessAt = null;
+    throw error;
+  } finally {
+    await prisma.feedSyncLease.updateMany({ where: { id: "rss", token },
+      data: { token: null, lockedUntil: null, lastSuccessAt } });
+  }
+}
+
+async function syncLocalFeeds(options: SyncAllFeedsOptions): Promise<RssSyncResult> {
   ensureSchema();
   const db = getDbInstance();
   const reason = options.reason || "manual";
@@ -746,15 +865,17 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
     let articlesNew = 0;
     let articlesDuplicate = 0;
     let articlesFiltered = 0;
+    let contentFetches = 0;
 
     for (const article of result.articles) {
       if (!article.title) continue;
+      const origin = articleOrigin(article, source);
 
       const filterResult = filterTamilNadu({
         title: article.title,
         summary: article.summary,
         content: `${article.content} ${article.categories.join(" ")}`,
-        source: source.name,
+        source: origin.source,
         category: source.category,
       });
 
@@ -765,11 +886,11 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
 
       const sourceGuid = article.guid || "";
       const hash = contentHash(article);
-      if (isDuplicateByHash(db, hash)) {
+      if (isDuplicateByHash(db, hash) || await isStoredInSharedFeed(article.link, hash)) {
         console.log("Duplicate Article (content_hash)", article.title);
         articlesDuplicate++; continue;
       }
-      if (isDuplicateByGuid(db, source.name, sourceGuid)) {
+      if (isDuplicateByGuid(db, origin.source, sourceGuid)) {
         console.log("Duplicate Article (guid)", article.title);
         articlesDuplicate++; continue;
       }
@@ -777,44 +898,30 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         console.log("Duplicate Article (source_url)", article.title);
         articlesDuplicate++; continue;
       }
-      if (isDuplicateByTitle(db, article.title, `${article.summary || ""} ${article.content || ""}`)) {
+      const publishedDate = new Date(article.pubDate);
+      if (isDuplicateByTitle(db, article.title, `${article.summary || ""} ${article.content || ""}`, publishedDate)) {
         console.log("Duplicate Article (title match)", article.title);
         articlesDuplicate++; continue;
       }
 
-      const publishedDate = new Date(article.pubDate);
       const hoursAgo = (Date.now() - publishedDate.getTime()) / (1000 * 60 * 60);
       if (Number.isNaN(hoursAgo) || hoursAgo > NEWS_RETENTION_HOURS) {
         articlesFiltered++;
         continue;
       }
       const retention = hoursAgo <= 24 ? "breaking" : "recent";
+      if (contentFetches < MAX_CONTENT_FETCHES_PER_SOURCE && needsFullContent(article)) {
+        contentFetches++;
+        Object.assign(article, await enrichArticleContent(article));
+      }
 
-      const topicImage = getArticleTopicImage({
-        headline: article.title,
-        title: article.title,
-        summary: article.summary,
-        content: article.content,
-        category: filterResult.category,
-        district: filterResult.district,
-        source: source.name,
-        keywords: article.categories,
-      });
-      const warmedImage = await ensureCachedAiImage({
-        topicKey: topicImage.topicKey,
-        prompt: topicImage.prompt,
-      });
-      console.log(`[IMAGE] TOPIC_CACHE topic=${topicImage.topicKey} cached=${warmedImage.cached} generated=${warmedImage.generated} error=${warmedImage.error || "none"}`);
-      const aiImage = {
-        url: topicImage.url,
-        prompt: topicImage.prompt,
-      };
+      const aiImage = articleIllustration(article, filterResult.category, retention);
       const finalImageUrl = aiImage.url;
-      const imageSource = "ai";
+      const imageSource = "illustration";
 
       console.log(`[IMAGE] STORE id=${"(pending)"} title="${article.title.slice(0, 60)}" category=${filterResult.category} image_source=${imageSource} source_url=${article.imageUrl ? article.imageUrl.slice(0, 60) : "none"} ai_url=${aiImage.url.slice(0, 60)}`);
 
-      const articleId = generateId();
+      const articleId = process.env.VERCEL ? (article.link ? crypto.createHash("sha256").update(article.link).digest("hex") : hash) : generateId();
       const video = resolveArticleVideo({
         id: articleId,
         title: article.title,
@@ -826,6 +933,10 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         keywords: article.categories,
         thumbnailUrl: aiImage.url || finalImageUrl,
       });
+      if (isStoredSinceCheck(db, article, publishedDate)) {
+        console.log("Duplicate Article (stored by another worker)", article.title);
+        articlesDuplicate++; continue;
+      }
       const translation = await translateArticleToEnglish({
         title: article.title,
         headline: article.title,
@@ -833,23 +944,30 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         content: article.content,
         category: filterResult.category,
       });
+      // English-language sources: readers who chose Tamil get the story in Tamil.
+      const tamil = origin.language === "en"
+        ? await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content })
+        : null;
+      if (isStoredSinceCheck(db, article, publishedDate)) {
+        console.log("Duplicate Article (stored by another worker)", article.title);
+        articlesDuplicate++; continue;
+      }
 
       const inserted = insertArticle(db, {
         id: articleId,
-        title: article.title,
-        headline: article.title,
-        summary: article.summary,
-        content: article.content,
+        title: tamil?.title || article.title,
+        headline: tamil?.title || article.title,
+        summary: tamil?.summary || article.summary,
+        content: tamil?.content || article.content,
         englishTitle: translation.englishTitle,
         englishHeadline: translation.englishHeadline,
         englishSummary: translation.englishSummary,
         englishContent: translation.englishContent,
         translationProvider: translation.provider,
         translationUpdatedAt: translation.translatedAt,
-        source: source.name,
+        ...origin,
         sourceUrl: article.link,
         sourceGuid,
-        sourceLogoUrl: source.logoUrl,
         imageUrl: finalImageUrl,
         imageSource,
         aiImageUrl: aiImage.url,
@@ -864,7 +982,6 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         district: filterResult.district,
         category: filterResult.category,
         publishedAt: publishedDate.toISOString(),
-        language: "ta",
         contentHash: hash,
         retention,
       });

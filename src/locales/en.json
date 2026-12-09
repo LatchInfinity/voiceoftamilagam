@@ -114,6 +114,9 @@
     "newsByCategory": "News by Category",
     "newStoriesAvailable": "{count} new {count, plural, one {story} other {stories}} available",
     "refreshFeed": "Refresh Feed",
+    "waitingForStories": "No recent stories yet. This feed refreshes automatically.",
+    "noMatchingStories": "No stories match your selection.",
+    "feedUnavailable": "Couldn’t load the news feed. Retrying automatically.",
     "todaysAudioNews": "Today's Audio News",
     "trendingTamilNadu": "Trending Tamil Nadu",
     "tamilNaduDistrictNews": "Tamil Nadu District News",
@@ -230,7 +233,9 @@
     "databaseNotConfigured": "PostgreSQL is not configured. Add DATABASE_URL to .env.local and run npm run db:migrate.",
     "dateOfBirthFuture": "Date of birth cannot be in the future",
     "dateOfBirthRequired": "Date of birth is required",
-    "dummyOtpNotice": "Demo WhatsApp OTP is ready. Enter any 6-digit code to continue.",
+    "demoSignIn": "Sign in with the demo mobile number and code {code}.",
+    "useDemoNumber": "Use the demo mobile number shown on the sign-in screen.",
+    "invalidDemoCredentials": "Check the demo mobile number and code.",
     "emailProviderNotConfigured": "Email OTP provider is not configured.",
     "emailRequired": "Email address is required",
     "fillAllFields": "Please fill in all fields",
@@ -301,7 +306,17 @@
     "tooManyLoginAttempts": "Too many login attempts. Please try again later.",
     "tooManyVerificationAttempts": "Too many verification attempts. Please try again later.",
     "verifyAndCreate": "Verify & Create Account",
-    "welcome": "Welcome to Kural"
+    "welcome": "Welcome to Kural",
+    "heroEyebrow": "Tamil Nadu news, in your ears",
+    "heroTitle": "Hear today’s news in 30 seconds",
+    "heroSubtitle": "Every story from 80+ trusted Tamil Nadu sources, read aloud as a short voice bulletin in Tamil or English.",
+    "featureThirtySeconds": "30-second voice bulletins",
+    "featureBilingual": "Tamil & English narration",
+    "featureSources": "80+ news sources, updated live",
+    "featureIllustrated": "A picture for every story",
+    "demoNowPlaying": "Now playing",
+    "demoHeadline": "Heavy rain likely across Chennai today",
+    "formEyebrow": "Sign in to start listening"
   },
   "toasts": {
     "articleRemoved": "Article removed from saved",
@@ -361,6 +376,8 @@
       "helpful": "Helpful"
     },
     "spread": "Spread",
+    "nextPage": "Turn to next page",
+    "previousPage": "Turn to previous page",
     "noArticles": "No newspaper articles available",
     "tapPaperOrOpen": "Tap paper or press open",
     "tapToOpen": "Tap to Open Today's Edition"

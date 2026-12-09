@@ -1,194 +1,144 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import {
-  AudioLines,
-  Coffee,
-  FileText,
-  Headphones,
-  Mic,
-  NotebookPen,
-  Radio,
-  SlidersHorizontal,
-} from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { illustrationUrl } from "@/lib/news-illustration";
+import { NEWS_NARRATION_DURATION_SECONDS, formatAudioDuration } from "@/lib/audio-duration";
 
-const LOADING_MESSAGES = [
-  "Connecting to News Desk...",
-  "Loading Headlines...",
-  "Preparing Voice Broadcast...",
-  "Checking Latest Updates...",
-  "Finalizing Today's Bulletin...",
-  "Ready...",
-];
+/**
+ * Opening screen: "news becomes voice". A story card cycles through the same
+ * editorial illustrations the feed uses while a playhead sweeps its printed lines
+ * and turns them into a waveform. The progress bar is an audio scrubber running
+ * to the 30-second length of every Kural bulletin.
+ *
+ * Text is bilingual on purpose: the screen shows before the language preference
+ * is known, and Kural speaks both.
+ */
 
-const HEADLINE_CARDS = [
-  "Politics",
-  "Business",
-  "Sports",
-  "Technology",
-  "Education",
-  "Weather",
-  "Transport",
-  "Local",
-];
+const STAGES = [
+  { ta: "செய்திகளை சேகரிக்கிறோம்", en: "Gathering today's stories" },
+  { ta: "தலைப்புச் செய்திகளை தொகுக்கிறோம்", en: "Arranging the headlines" },
+  { ta: "குரல் செய்திகள் தயாராகின்றன", en: "Preparing voice bulletins" },
+  { ta: "இன்றைய செய்தி அறிக்கை தயார்", en: "Today's bulletin is ready" },
+] as const;
 
-const WAVE_BARS = Array.from({ length: 46 }, (_, index) => index);
+const SLIDES = [
+  { key: "rain", ta: "வானிலை", en: "Weather" },
+  { key: "election", ta: "அரசியல்", en: "Politics" },
+  { key: "cricket", ta: "விளையாட்டு", en: "Sports" },
+  { key: "train", ta: "போக்குவரத்து", en: "Transport" },
+  { key: "farm", ta: "வேளாண்மை", en: "Farming" },
+] as const;
+
+const LINE_WIDTHS = ["94%", "81%", "58%"];
+const WAVE_BARS = Array.from({ length: 34 }, (_, index) => index);
+const LOAD_DURATION_MS = 2600;
 
 interface KuralLoadingScreenProps {
   exiting?: boolean;
 }
 
 export default function KuralLoadingScreen({ exiting = false }: KuralLoadingScreenProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [messageIndex, setMessageIndex] = useState(0);
   const [progress, setProgress] = useState(0);
   const visibleProgress = exiting ? 100 : progress;
+  const stage = STAGES[Math.min(STAGES.length - 1, Math.floor(visibleProgress / 30))];
+  const elapsed = formatAudioDuration(Math.round((visibleProgress / 100) * NEWS_NARRATION_DURATION_SECONDS));
+  const total = formatAudioDuration(NEWS_NARRATION_DURATION_SECONDS);
 
   useEffect(() => {
-    const messageTimer = window.setInterval(() => {
-      setMessageIndex((current) => (current + 1) % LOADING_MESSAGES.length);
-    }, 620);
-
-    return () => window.clearInterval(messageTimer);
-  }, []);
-
-  useEffect(() => {
+    // A timer rather than requestAnimationFrame: frames pause in background tabs.
     const startedAt = performance.now();
-    const duration = 2600;
-    let progressTimer = 0;
-
-    const updateProgress = () => {
-      const elapsed = performance.now() - startedAt;
-      const ratio = Math.min(1, elapsed / duration);
-      const eased = 1 - Math.pow(1 - ratio, 2.4);
-      setProgress(Math.min(100, Math.round(eased * 100)));
-      if (ratio >= 1 && progressTimer) {
-        window.clearInterval(progressTimer);
-      }
+    const tick = () => {
+      const ratio = Math.min(1, (performance.now() - startedAt) / LOAD_DURATION_MS);
+      setProgress(Math.round((1 - Math.pow(1 - ratio, 2.4)) * 100));
+      if (ratio >= 1) window.clearInterval(timer);
     };
-
-    updateProgress();
-    progressTimer = window.setInterval(updateProgress, 110);
-    return () => window.clearInterval(progressTimer);
-  }, []);
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    if (media.matches) return;
-
-    let frame = 0;
-    const handlePointerMove = (event: PointerEvent) => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(() => {
-        frame = 0;
-        const x = (event.clientX / Math.max(window.innerWidth, 1) - 0.5) * 10;
-        const y = (event.clientY / Math.max(window.innerHeight, 1) - 0.5) * 8;
-        rootRef.current?.style.setProperty("--studio-x", `${x}px`);
-        rootRef.current?.style.setProperty("--studio-y", `${y}px`);
-      });
-    };
-
-    window.addEventListener("pointermove", handlePointerMove, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", handlePointerMove);
-      if (frame) window.cancelAnimationFrame(frame);
-    };
+    const timer = window.setInterval(tick, 100);
+    tick();
+    return () => window.clearInterval(timer);
   }, []);
 
   return (
     <div
-      ref={rootRef}
-      className={`kural-loading-screen kural-studio-loading${exiting ? " is-exiting" : ""}`}
+      className={`kl-loader${exiting ? " is-exiting" : ""}`}
       role="status"
       aria-live="polite"
-      aria-label={`${LOADING_MESSAGES[messageIndex]} ${visibleProgress}%`}
-      style={{ "--studio-progress": `${visibleProgress}%` } as CSSProperties}
+      style={{ "--kl-progress": `${visibleProgress}%` } as CSSProperties}
     >
-      <p className="kural-loading-screen-reader">
-        {LOADING_MESSAGES[messageIndex]} {visibleProgress}%
+      <p className="kl-sr-only">
+        {stage.ta} · {stage.en} · {visibleProgress}%
       </p>
 
-      <div className="kural-studio-grain" aria-hidden="true" />
+      <div className="kl-loader-paper" aria-hidden="true" />
+      <div className="kl-loader-rings" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
 
-      <div className="kural-studio-stage">
-        <div className="kural-studio-decor" aria-hidden="true">
-          <div className="kural-studio-object kural-studio-headphones">
-            <Headphones size={62} strokeWidth={1.15} />
-          </div>
-          <div className="kural-studio-object kural-studio-mixer">
-            <SlidersHorizontal size={58} strokeWidth={1.15} />
-          </div>
-          <div className="kural-studio-object kural-studio-script">
-            <FileText size={44} strokeWidth={1.1} />
-          </div>
-          <div className="kural-studio-object kural-studio-coffee">
-            <Coffee size={38} strokeWidth={1.15} />
-          </div>
-          <div className="kural-studio-object kural-studio-notebook">
-            <NotebookPen size={42} strokeWidth={1.15} />
-          </div>
+      <div className="kl-loader-stage" aria-hidden="true">
+        <div className="kl-loader-live">
+          <span className="kl-live-dot" />
+          நேரலை · LIVE
         </div>
 
-        <div className="kural-studio-recording" aria-hidden="true">
-          <span />
-          <strong>LIVE</strong>
-        </div>
-
-        <div className="kural-studio-microphone-wrap" aria-hidden="true">
-          <div className="kural-studio-spotlight" />
-          <div className="kural-studio-mic-shadow" />
-          <div className="kural-studio-microphone">
-            <div className="kural-studio-mic-head">
-              <Mic size={86} strokeWidth={1.2} />
-              <span />
-              <span />
-              <span />
-            </div>
-            <div className="kural-studio-mic-neck" />
-            <div className="kural-studio-mic-base" />
-            <div className="kural-studio-mic-light" />
-          </div>
-
-          <div className="kural-studio-rings">
+        <div className="kl-loader-masthead">
+          <h1 className="kl-wordmark" lang="ta">குரல்</h1>
+          <div className="kl-masthead-rule">
             <span />
-            <span />
+            <strong>KURAL</strong>
             <span />
           </div>
+          <p className="kl-loader-tagline">
+            <span lang="ta">தமிழ் குரல் செய்திகள்</span>
+            <span className="kl-dot-sep" />
+            <span>Tamil Voice News</span>
+          </p>
         </div>
 
-        <div className="kural-studio-brand">
-          <AudioLines size={34} strokeWidth={1.35} aria-hidden="true" />
-          <h1>KURAL</h1>
-          <p>Voice News</p>
-        </div>
-
-        <div className="kural-studio-headline-track" aria-hidden="true">
-          {HEADLINE_CARDS.map((card, index) => (
-            <span key={card} style={{ "--card-index": index } as CSSProperties}>
-              {card}
-            </span>
-          ))}
-        </div>
-
-        <div className="kural-studio-status">
-          <div className="kural-studio-live-text">
-            <span aria-hidden="true" />
-            <strong>LIVE</strong>
-            <em key={messageIndex}>{LOADING_MESSAGES[messageIndex]}</em>
-          </div>
-
-          <div className="kural-studio-progress-wave" aria-hidden="true">
-            {WAVE_BARS.map((bar) => (
-              <span key={bar} style={{ "--wave-index": bar } as CSSProperties} />
+        <div className="kl-loader-card">
+          <div className="kl-loader-art kl-slideshow">
+            {SLIDES.map((slide, index) => (
+              <div key={slide.key} className="kl-slide" style={{ "--i": index } as CSSProperties}>
+                {/* Static SVG artwork served from /illustrations. */}
+                <img src={illustrationUrl(slide.key)} alt="" draggable={false} />
+                <span className="kl-slide-badge">
+                  <span lang="ta">{slide.ta}</span> · {slide.en}
+                </span>
+              </div>
             ))}
+            <span className="kl-loader-duration">▶ {total}</span>
           </div>
 
-          <div className="kural-studio-percent">{visibleProgress}%</div>
+          <div className="kl-loader-copy">
+            <div className="kl-loader-lines">
+              {LINE_WIDTHS.map((width) => (
+                <span key={width} style={{ width }} />
+              ))}
+            </div>
+            <div className="kl-loader-voice">
+              <div className="kl-loader-wave">
+                {WAVE_BARS.map((bar) => (
+                  <span key={bar} style={{ "--b": bar } as CSSProperties} />
+                ))}
+              </div>
+            </div>
+            <span className="kl-loader-playhead" />
+          </div>
         </div>
 
-        <div className="kural-studio-broadcast-line" aria-hidden="true">
-          <Radio size={16} strokeWidth={1.4} />
-          <span />
+        <div className="kl-loader-status">
+          <p key={stage.en} className="kl-loader-message">
+            <span lang="ta">{stage.ta}</span>
+            <em>{stage.en}</em>
+          </p>
+          <div className="kl-scrubber">
+            <span className="kl-scrubber-time">{elapsed}</span>
+            <div className="kl-scrubber-track">
+              <span className="kl-scrubber-fill" />
+              <span className="kl-scrubber-knob" />
+            </div>
+            <span className="kl-scrubber-time">{total}</span>
+          </div>
         </div>
       </div>
     </div>

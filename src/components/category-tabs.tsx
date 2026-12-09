@@ -16,6 +16,7 @@ type CategoryTabStyle = CSSProperties & Record<
 const ALL_CATEGORIES: { id: string; labelKey?: string; icon: React.ReactNode }[] = [
   { id: "", labelKey: "categories.allNews", icon: <Newspaper size={14} /> },
   { id: "தமிழ்நாடு அரசியல்", icon: <Landmark size={14} /> },
+  { id: "தமிழ்நாடு அரசு", icon: <Landmark size={14} /> },
   { id: "தமிழ்நாடு வணிகம்", icon: <Briefcase size={14} /> },
   { id: "தமிழ்நாடு தொழில்நுட்பம்", icon: <Cpu size={14} /> },
   { id: "தமிழ்நாடு விளையாட்டு", icon: <Trophy size={14} /> },

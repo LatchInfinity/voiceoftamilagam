@@ -36,11 +36,25 @@ export default function SyncPage() {
 
   const handleSync = async () => {
     setSyncing(true);
+    setError(null);
     try {
-      await fetch("/api/cron/sync-feeds");
+      // The cron route needs the CRON_SECRET bearer token (which a browser cannot send)
+      // and skips recent syncs; the admin action uses the admin session cookie instead.
+      const res = await fetch("/api/admin/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "manual-sync", params: {} }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || json.success === false) {
+        setError(json.error || `Sync failed (HTTP ${res.status})`);
+      }
       fetchData();
-    } catch { /* ignore */ }
-    setSyncing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Sync failed");
+    } finally {
+      setSyncing(false);
+    }
   };
 
   if (loading) {

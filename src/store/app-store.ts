@@ -9,51 +9,16 @@ import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { authJsonFetch } from "@/lib/client-auth";
 
-function syncCommentToServer(comment: Comment, newsId: string) {
-  try {
-    fetch("/api/admin/comments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        action: "sync",
-        params: {
-          comments: [{
-            id: comment.id,
-            newsId,
-            userId: null,
-            username: comment.username,
-            avatar: comment.avatar,
-            text: comment.text,
-            parentId: null,
-            likes: comment.likes,
-            likedBy: comment.likedBy || [],
-            status: "active",
-            flagged: false,
-            createdAt: new Date(comment.timestamp).toISOString(),
-          }],
-        },
-      }),
-    }).catch(() => {});
-    if (canPersistUserActivity()) {
-      const parentId = (comment as Comment & { parentId?: string | null }).parentId || null;
-      authJsonFetch("/api/user/comments", {
-        method: "POST",
-        body: JSON.stringify({
-          id: comment.id,
-          articleId: newsId,
-          parentId,
-          text: comment.text,
-          avatar: comment.avatar,
-          likes: comment.likes,
-          likedBy: comment.likedBy || [],
-          createdAt: new Date(comment.timestamp).toISOString(),
-        }),
-      }).catch(() => {});
-    }
-  } catch {}
+function syncCommentToServer(comment: Comment, newsId: string, parentId: string | null = null) {
+  if (!canPersistUserActivity()) return;
+  void authJsonFetch("/api/user/comments", {
+    method: "POST",
+    body: JSON.stringify({ id: comment.id, articleId: newsId, parentId, text: comment.text, avatar: comment.avatar }),
+  }).catch(() => {});
 }
 
 type UserActivityResponse = {
+  libraryArticles?: NewsItem[];
   savedArticles?: string[];
   readingHistory?: Array<{ articleId: string; viewedAt: string }>;
   reactions?: Record<string, "love" | "like">;
@@ -61,6 +26,18 @@ type UserActivityResponse = {
 
 function canPersistUserActivity(): boolean {
   return Boolean(useUserStore.getState().currentUser);
+}
+
+type ReaderLibrary = Pick<AppState, "libraryArticles" | "savedArticles" | "readingHistory">;
+
+function saveDemoLibrary(state: ReaderLibrary) {
+  const id = useUserStore.getState().currentUser?.id;
+  if (!id?.startsWith("dummy-")) return;
+  const ids = new Set([...state.savedArticles, ...state.readingHistory.map((entry) => entry.articleId)]);
+  const libraryArticles = Object.fromEntries(Object.entries(state.libraryArticles).filter(([key]) => ids.has(key)));
+  try {
+    localStorage.setItem(`kural-library-${id}`, JSON.stringify({ libraryArticles, savedArticles: state.savedArticles, readingHistory: state.readingHistory }));
+  } catch { /* Keep the in-memory library available when device storage is full. */ }
 }
 
 function persistSavedArticle(articleId: string): void {
@@ -128,6 +105,8 @@ interface AppState {
   getReactionCounts: (articleId: string) => Record<ReactionType, number>;
   getUserReaction: (articleId: string, username: string) => ReactionType | null;
 
+  libraryArticles: Record<string, NewsItem>;
+  rememberArticle: (id: string, read?: boolean) => void;
   savedArticles: string[];
   saveArticle: (articleId: string) => void;
   unsaveArticle: (articleId: string) => void;
@@ -325,30 +304,49 @@ export const useAppStore = create<AppState>()(
         return article[username];
       },
 
+      libraryArticles: {},
+      rememberArticle: (id, read = false) => {
+        const item = useNewsStore.getState().articles.find((article) => article.id === id);
+        set((state) => ({
+          libraryArticles: item ? { ...state.libraryArticles, [id]: item } : state.libraryArticles,
+          readingHistory: read ? [{ articleId: id, viewedAt: new Date().toISOString() },
+            ...state.readingHistory.filter((entry) => entry.articleId !== id)].slice(0, 200) : state.readingHistory,
+        }));
+        if (read) saveDemoLibrary(get());
+      },
       savedArticles: [],
       saveArticle: (articleId) => {
+        get().rememberArticle(articleId);
         set((state) => ({
           savedArticles: state.savedArticles.includes(articleId)
             ? state.savedArticles
             : [...state.savedArticles, articleId],
         }));
+        saveDemoLibrary(get());
         persistSavedArticle(articleId);
       },
       unsaveArticle: (articleId) => {
         set((state) => ({
           savedArticles: state.savedArticles.filter((id) => id !== articleId),
         }));
+        saveDemoLibrary(get());
         persistUnsavedArticle(articleId);
       },
       readingHistory: [],
       loadUserActivity: async () => {
         const current = useUserStore.getState().currentUser;
         if (!current) {
-          set({ savedArticles: [], articleReactions: {}, readingHistory: [] });
+          set({ savedArticles: [], articleReactions: {}, readingHistory: [], libraryArticles: {} });
           return;
         }
         try {
+          if (current.id.startsWith("dummy-")) {
+            const local = JSON.parse(localStorage.getItem(`kural-library-${current.id}`) || "{}") as Partial<ReaderLibrary>;
+            set({ libraryArticles: local.libraryArticles || {}, savedArticles: local.savedArticles || [], readingHistory: local.readingHistory || [], articleReactions: {} });
+            return;
+          }
           const activity = await authJsonFetch<UserActivityResponse>("/api/user/activity");
+          if (useUserStore.getState().currentUser?.id !== current.id) return;
           const reactions = activity.reactions || {};
           const articleReactions = Object.entries(reactions).reduce<Record<string, Record<string, ReactionType>>>(
             (acc, [articleId, reaction]) => {
@@ -358,12 +356,13 @@ export const useAppStore = create<AppState>()(
             {},
           );
           set({
+            libraryArticles: Object.fromEntries((activity.libraryArticles || []).map((item) => [item.id, item])),
             savedArticles: Array.isArray(activity.savedArticles) ? activity.savedArticles : [],
             readingHistory: Array.isArray(activity.readingHistory) ? activity.readingHistory : [],
             articleReactions,
           });
         } catch {
-          set({ savedArticles: [], articleReactions: {}, readingHistory: [] });
+          if (useUserStore.getState().currentUser?.id === current.id) set({ savedArticles: [], articleReactions: {}, readingHistory: [], libraryArticles: {} });
         }
       },
 
@@ -425,7 +424,7 @@ export const useAppStore = create<AppState>()(
         }));
       },
       addReply: (newsId, commentId, reply) => {
-        syncCommentToServer({ ...reply, parentId: commentId } as Comment, newsId);
+        syncCommentToServer(reply, newsId, commentId);
         set((state) => ({
           comments: {
             ...state.comments,

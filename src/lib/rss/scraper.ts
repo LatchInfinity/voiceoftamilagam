@@ -58,7 +58,29 @@ function extractImageNearLink(html: string, linkStart: number, baseUrl: string):
   return imgMatch ? resolveUrl(imgMatch[1], baseUrl) : "";
 }
 
-function extractAnchors(html: string, baseUrl: string, websiteUrl: string): ScrapedArticle[] {
+// Homepage navigation / ticker links that are long enough to look like headlines.
+const NAV_TEXT = ["உள்ளடக்கத்திற்கு செல்ல", "skip to content", "தற்போதைய செய்தி", "live"];
+const MAX_SCRAPED_ARTICLES = 8;
+
+function isArticleLink(href: string, link: string, articleUrlPattern?: RegExp): boolean {
+  if (href.startsWith("#")) return false;
+  try {
+    const url = new URL(link);
+    if (url.hash || url.pathname === "/" || url.pathname === "") return false;
+    return !articleUrlPattern || articleUrlPattern.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+function isNavigationText(title: string): boolean {
+  const lower = title.toLowerCase();
+  return NAV_TEXT.some((text) => (/^[a-z ]+$/.test(text)
+    ? new RegExp(`(^|[^a-z])${text}($|[^a-z])`).test(lower)
+    : lower.includes(text)));
+}
+
+function extractAnchors(html: string, baseUrl: string, websiteUrl: string, articleUrlPattern?: RegExp): ScrapedArticle[] {
   const articles: ScrapedArticle[] = [];
   const seen = new Set<string>();
   const anchorRegex = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi;
@@ -73,9 +95,11 @@ function extractAnchors(html: string, baseUrl: string, websiteUrl: string): Scra
     if (!hostMatches(link, websiteUrl)) continue;
     if (/\.(jpg|jpeg|png|gif|webp|pdf)$/i.test(link)) continue;
     if (/javascript:|mailto:|tel:|#$/i.test(href)) continue;
+    if (!isArticleLink(href, link, articleUrlPattern)) continue;
 
     const title = cleanNewsTitle(body);
     if (title.length < 18 || title.length > 220) continue;
+    if (isNavigationText(title)) continue;
 
     seen.add(link);
     articles.push({
@@ -83,7 +107,8 @@ function extractAnchors(html: string, baseUrl: string, websiteUrl: string): Scra
       summary: title,
       content: title,
       link,
-      pubDate: new Date().toISOString(),
+      // Filled from the article page; items without a real publish time are dropped.
+      pubDate: "",
       imageUrl: extractImageNearLink(html, match.index, baseUrl),
       categories: [],
     });
@@ -92,9 +117,26 @@ function extractAnchors(html: string, baseUrl: string, websiteUrl: string): Scra
   return articles;
 }
 
-async function scrapeArticleContent(url: string): Promise<string> {
+function extractPublishedAt(html: string): string {
+  const candidates = [
+    html.match(/<meta\b[^>]*property=["']article:published_time["'][^>]*content=["']([^"']+)["']/i)?.[1],
+    html.match(/<meta\b[^>]*content=["']([^"']+)["'][^>]*property=["']article:published_time["']/i)?.[1],
+    html.match(/"datePublished"\s*:\s*"([^"]+)"/i)?.[1],
+    html.match(/<(?:meta|time)\b[^>]*itemprop=["']datePublished["'][^>]*(?:content|datetime)=["']([^"']+)["']/i)?.[1],
+    html.match(/<time\b[^>]*datetime=["']([^"']+)["']/i)?.[1],
+  ];
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const date = new Date(candidate.trim());
+    if (!Number.isNaN(date.getTime())) return date.toISOString();
+  }
+  return "";
+}
+
+async function scrapeArticleContent(url: string): Promise<{ text: string; publishedAt: string }> {
   try {
     const html = await fetchWithTimeout(url);
+    const publishedAt = extractPublishedAt(html);
     const contentHtml = extractReadableHtml(html);
     const paragraphs = Array.from(contentHtml.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi))
       .map((match) => cleanNewsText(match[1], { maxLength: 420 }))
@@ -104,9 +146,9 @@ async function scrapeArticleContent(url: string): Promise<string> {
       ? paragraphs.join(" ")
       : cleanNewsText(stripHtml(contentHtml), { maxLength: 5000 });
 
-    return cleanNewsText(text, { maxLength: 5000 });
+    return { text: cleanNewsText(text, { maxLength: 5000 }), publishedAt };
   } catch {
-    return "";
+    return { text: "", publishedAt: "" };
   }
 }
 
@@ -134,18 +176,28 @@ export async function scrapeSource(source: RSSSourceConfig): Promise<{
 
   try {
     const html = await fetchWithTimeout(listUrl);
-    const articles = extractAnchors(html, listUrl, source.websiteUrl || listUrl);
+    const candidates = extractAnchors(html, listUrl, source.websiteUrl || listUrl, config?.articleUrlPattern);
 
-    for (const article of articles.slice(0, 8)) {
-      const content = await scrapeArticleContent(article.link);
+    if (candidates.length === 0) {
+      return { articles: [], error: "Scraper found no article links" };
+    }
+
+    // Only keep items whose article page gives a real publish time; stamping them
+    // with "now" would store stale or non-article pages as breaking news.
+    const articles: ScrapedArticle[] = [];
+    for (const article of candidates.slice(0, MAX_SCRAPED_ARTICLES)) {
+      const { text: content, publishedAt } = await scrapeArticleContent(article.link);
+      if (!publishedAt) continue;
+      article.pubDate = publishedAt;
       if (content && content.length > article.summary.length) {
         article.content = content;
         article.summary = cleanNewsText(content, { maxLength: 500 });
       }
+      articles.push(article);
     }
 
     if (articles.length === 0) {
-      return { articles: [], error: "Scraper found no article links" };
+      return { articles: [], error: "Scraper found no dated article pages" };
     }
 
     return { articles, error: null };

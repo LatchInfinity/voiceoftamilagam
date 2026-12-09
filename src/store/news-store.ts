@@ -10,14 +10,21 @@ import {
   cleanNewsText,
   isMostlyTamil,
 } from "@/lib/news-text";
-import { getStoredLanguage, type LanguageCode } from "@/lib/i18n";
+import type { LanguageCode } from "@/lib/i18n";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, SYNC_INTERVAL_MS } from "@/lib/news-config";
 import { isDisplayableNewsCategory, isDisplayableNewsItem } from "@/lib/news-policy";
-import { getArticleTopicImage } from "@/lib/ai-image-url";
+import { illustrationUrl, resolveNewsIllustrationKey } from "@/lib/news-illustration";
 
 export type PulseTab = "breaking" | "last-hour" | "today" | "last-3-days";
 
+let feedRequest: { controller: AbortController; promise: Promise<void> } | null = null;
 let liveUpdateCleanup: (() => void) | null = null;
+let feedLoadedThisVisit = false;
+const INITIAL_FEED_RETRY_MS = 3000;
+
+function clearFeedRequest(controller: AbortController) {
+  if (feedRequest?.controller === controller) feedRequest = null;
+}
 
 interface ApiNewsArticle {
   id: string;
@@ -96,7 +103,8 @@ function comparableNewsText(value: string): string {
 function tokenSimilarity(a: string, b: string): number {
   const left = new Set(a.split(" ").filter((token) => token.length > 2));
   const right = new Set(b.split(" ").filter((token) => token.length > 2));
-  if (left.size === 0 || right.size === 0) return 0;
+  // Too few tokens to judge: a one-word title would otherwise "match" any headline containing it.
+  if (Math.min(left.size, right.size) < 3) return 0;
   let overlap = 0;
   for (const token of left) {
     if (right.has(token)) overlap++;
@@ -115,7 +123,12 @@ function isSameNews(candidate: NewsItem, existing: NewsItem): boolean {
   const existingTitle = comparableNewsText(existing.headline || existing.title);
   if (candidateTitle && existingTitle) {
     if (candidateTitle === existingTitle) return true;
-    if (candidateTitle.includes(existingTitle) || existingTitle.includes(candidateTitle)) return true;
+    // Containment only counts for real headlines on whole words, so one-word video titles
+    // like "Salem" or "Khan" are not swallowed by unrelated stories that mention them.
+    const [shorter, longer] = candidateTitle.length <= existingTitle.length
+      ? [candidateTitle, existingTitle]
+      : [existingTitle, candidateTitle];
+    if (shorter.split(" ").length >= 4 && ` ${longer} `.includes(` ${shorter} `)) return true;
     if (tokenSimilarity(candidateTitle, existingTitle) >= 0.72) return true;
   }
 
@@ -144,25 +157,24 @@ function deduplicateById(items: NewsItem[]): NewsItem[] {
 }
 
 function resolveDisplayArticles(items: NewsItem[] | undefined): NewsItem[] {
-  const now = Date.now();
-  const normalized = (Array.isArray(items) ? items : []).map((item, index) => {
-    const parsedTime = new Date(item.publishedAt).getTime();
-    const publishedAt = Number.isNaN(parsedTime)
-      ? new Date(now - index * 45 * 60 * 1000).toISOString()
-      : item.publishedAt;
+  const normalized = (Array.isArray(items) ? items : []).filter(isFreshArticle).map((item) => {
+    const { publishedAt } = item;
     const retention = item.retention || (item.isBreaking ? "breaking" : "latest");
     const headline = cleanNewsTitle(item.headline || item.title);
     const content = buildNewsContent(item.summary || item.tamilSummary, item.content, headline);
     const summary = buildNewsSummary(item.summary || item.tamilSummary, content, headline);
-    const topicImage = getArticleTopicImage({
-      headline,
-      title: item.title,
-      summary,
-      content,
-      category: item.category,
-      district: item.district,
-      source: item.source,
-    });
+    const topicImage = {
+      url: illustrationUrl(resolveNewsIllustrationKey({
+        headline,
+        title: item.title,
+        englishHeadline: item.englishHeadline,
+        summary,
+        englishSummary: item.englishSummary,
+        content,
+        category: item.category,
+        isBreaking: item.isBreaking || retention === "breaking",
+      })),
+    };
 
     return {
       ...item,
@@ -198,15 +210,18 @@ function mapDbArticle(a: ApiNewsArticle): NewsItem {
   const englishContent = apiEnglishContent && !isMostlyTamil(apiEnglishContent)
     ? apiEnglishContent
     : englishSummary;
-  const topicImage = getArticleTopicImage({
-    headline,
-    title: a.title,
-    summary,
-    content,
-    category: a.category,
-    district: a.district,
-    source: a.source,
-  });
+  const topicImage = {
+    url: illustrationUrl(resolveNewsIllustrationKey({
+      headline,
+      title: a.title,
+      englishHeadline: a.englishHeadline,
+      summary,
+      englishSummary,
+      content,
+      category: a.category,
+      isBreaking: a.isBreaking || a.retention === "breaking",
+    })),
+  };
 
   return {
     id: a.id,
@@ -322,47 +337,44 @@ export const useNewsStore = create<NewsState>()(
         return result;
       },
 
-      fetchFromApi: async (language) => {
-        try {
-          const lang = language || getStoredLanguage();
-          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&lang=${lang}&_=` + Date.now(), { cache: "no-store" });
-          if (!res.ok) return;
-          const data = await res.json() as { articles?: ApiNewsArticle[] };
-          if (data.articles && data.articles.length > 0) {
-            const mapped = deduplicateById(data.articles.map(mapDbArticle));
-            const state = get();
-            const existingIds = new Set(state.articles.map((a) => a.id));
-            const newOnes = mapped.filter((a: NewsItem) => {
-              const isNew = !existingIds.has(a.id);
-              if (!isNew) {
-                console.log("Duplicate Article", a.id, a.title);
-              }
-              return isNew;
+      // The store always holds the canonical Tamil feed, which also carries the english* fields;
+      // components localise through the news-text helpers. Loading lang=en here put English text
+      // into the Tamil fields, which Tamil narration then read aloud.
+      fetchFromApi: () => {
+        if (feedRequest) return feedRequest.promise;
+        const controller = new AbortController();
+        set({ loading: true, error: null });
+        const promise = (async () => {
+          try {
+            const response = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&lang=ta`, {
+              cache: "no-store", signal: controller.signal,
             });
-            set({
-              articles: mapped,
-              pendingNewArticles: newOnes,
-              hasNewArticles: newOnes.length > 0,
-              newArticlesCount: newOnes.length,
-              lastUpdated: Date.now(),
-              loading: false,
-            });
-          } else {
-            set({ articles: [], loading: false });
+            if (!response.ok) throw new Error("Unable to load news");
+            const data = await response.json() as { articles: ApiNewsArticle[] };
+            if (controller.signal.aborted) return;
+            const articles = deduplicateById(data.articles.map(mapDbArticle));
+            // The first load of a page visit replaces the persisted list. After that, keep the
+            // on-screen order and only refresh stories already shown; new ones wait in
+            // pendingNewArticles until the reader accepts them, so lists and audio indexes stay put.
+            const byId = new Map(articles.map((article) => [article.id, article]));
+            const kept = feedLoadedThisVisit ? get().articles.flatMap((article) => byId.get(article.id) ?? []) : [];
+            const shown = new Set(kept.map((article) => article.id));
+            const pending = kept.length ? articles.filter((article) => !shown.has(article.id)) : [];
+            feedLoadedThisVisit = true;
+            set({ articles: kept.length ? kept : articles, pendingNewArticles: pending, hasNewArticles: pending.length > 0,
+              newArticlesCount: pending.length, lastUpdated: Date.now(), loading: false, error: null });
+          } catch (error) {
+            if (!controller.signal.aborted) set({ loading: false, error: errorMessage(error) });
+          } finally {
+            clearFeedRequest(controller);
           }
-        } catch {
-          if (get().articles.length === 0) set({ articles: [], loading: false });
-        }
+        })();
+        feedRequest = { controller, promise };
+        return promise;
       },
 
       initialize: () => {
-        if (liveUpdateCleanup) {
-          void get().fetchFromApi();
-          return;
-        }
-
-        void get().fetchFromApi();
-
+        if (liveUpdateCleanup) return;
         const es = new EventSource("/api/events");
         es.onmessage = (event) => {
           try {
@@ -373,50 +385,48 @@ export const useNewsStore = create<NewsState>()(
             }
             if (data.type === "connected") {
               set({ sseConnected: true });
-              void get().fetchFromApi();
             }
           } catch { /* ignore */ }
         };
         es.onerror = () => set({ sseConnected: false });
 
-        const interval = setInterval(() => { void get().fetchFromApi(); }, SYNC_INTERVAL_MS);
+        let stopped = false;
+        let pollTimer: ReturnType<typeof setTimeout> | undefined;
+        let retryDelay = INITIAL_FEED_RETRY_MS;
+        const poll = async () => {
+          await get().fetchFromApi();
+          if (stopped) return;
+          const delay = get().articles.length ? SYNC_INTERVAL_MS : retryDelay;
+          retryDelay = Math.min(delay * 2, SYNC_INTERVAL_MS);
+          pollTimer = setTimeout(poll, delay);
+        };
+        void poll();
 
         liveUpdateCleanup = () => {
+          stopped = true;
+          clearTimeout(pollTimer);
+          feedRequest?.controller.abort();
+          feedRequest = null;
           es.close();
-          clearInterval(interval);
           liveUpdateCleanup = null;
-          set({ sseConnected: false });
+          set({ sseConnected: false, loading: false });
         };
 
         set({ destroy: () => { liveUpdateCleanup?.(); } });
       },
 
-      refresh: async (language) => {
-        set({ loading: true, error: null });
-        try {
-          const lang = language || getStoredLanguage();
-          const res = await fetch(`/api/news?retention=active&limit=${MAX_ARTICLES_HOME}&lang=${lang}&_=` + Date.now(), { cache: "no-store" });
-          if (!res.ok) throw new Error("API error");
-          const data = await res.json() as { articles?: ApiNewsArticle[] };
-          if (data.articles) {
-            const articles = data.articles.length > 0 ? deduplicateById(data.articles.map(mapDbArticle)) : [];
-            set({
-              articles,
-              loading: false,
-              hasNewArticles: false,
-              newArticlesCount: 0,
-              pendingNewArticles: [],
-              lastUpdated: Date.now(),
-            });
-          }
-        } catch (err: unknown) {
-          set({ loading: false, error: errorMessage(err) });
-        }
+      // A manual refresh is the reader asking for the latest stories, so show them straight away.
+      refresh: async () => {
+        await get().fetchFromApi();
+        get().acceptNewArticles();
       },
 
       acceptNewArticles: () => {
         const state = get();
-        if (state.pendingNewArticles.length === 0) return;
+        if (state.pendingNewArticles.length === 0) {
+          if (state.hasNewArticles || state.newArticlesCount) set({ hasNewArticles: false, newArticlesCount: 0 });
+          return;
+        }
         const merged = deduplicateById([...state.pendingNewArticles, ...state.articles]);
         const dupesRemoved = state.pendingNewArticles.length + state.articles.length - merged.length;
         if (dupesRemoved > 0) {
@@ -434,6 +444,13 @@ export const useNewsStore = create<NewsState>()(
     }),
     {
       name: "kural-news-storage",
+      // v2: articles saved while the store loaded lang=en can hold English in the Tamil fields.
+      version: 2,
+      migrate: (persisted) => {
+        const settings = persisted as Partial<NewsState> | undefined;
+        return { articles: [], lastUpdated: null, categoryFilter: settings?.categoryFilter || "",
+          timeFilter: settings?.timeFilter || "all" };
+      },
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<NewsState> | undefined;
         return {
@@ -443,7 +460,7 @@ export const useNewsStore = create<NewsState>()(
         };
       },
       partialize: (state) => ({
-        articles: resolveDisplayArticles(state.articles),
+        articles: state.articles,
         lastUpdated: state.lastUpdated,
         categoryFilter: state.categoryFilter,
         timeFilter: state.timeFilter,

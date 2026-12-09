@@ -3,12 +3,15 @@ import { getDbInstance } from "@/lib/db";
 import { getSceneStatus } from "@/lib/scene-generator";
 import { getArticlesPendingAnalysis } from "@/lib/analyze-with-groq";
 import { type ArticleDbRow } from "@/lib/api-utils";
+import { getSessionCookieName, validateSession } from "@/lib/admin-session";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 function isDiagnosticsEnabled(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
+  if (process.env.NODE_ENV !== "production") {
+    return validateSession(request.cookies.get(getSessionCookieName())?.value);
+  }
   if (process.env.ENABLE_DIAG !== "true") return false;
   const secret = process.env.ADMIN_SECRET || process.env.CRON_SECRET;
   const auth = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");

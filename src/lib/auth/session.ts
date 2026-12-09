@@ -4,6 +4,8 @@ import type { PrismaClient, User, UserSession } from "@prisma/client";
 import { base64UrlJson, hmac, parseBase64UrlJson, randomToken, sha256, timingSafeEqual } from "@/lib/auth/crypto";
 import { CSRF_COOKIE_NAME, SESSION_COOKIE_NAME } from "@/lib/auth/constants";
 
+import { DEMO_READER_ID, isDummyAuthEnabled } from "./demo";
+
 const SESSION_TTL_SECONDS = 60 * 60 * 24;
 const REMEMBER_SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
 
@@ -31,7 +33,7 @@ export class AuthError extends Error {
   }
 }
 
-function getAuthSecret(): string {
+export function getAuthSecret(): string {
   const secret = process.env.AUTH_SECRET || process.env.JWT_SECRET || process.env.NEXTAUTH_SECRET;
   if (secret && secret.length >= 32) return secret;
   if (process.env.NODE_ENV === "production") {
@@ -72,8 +74,25 @@ function secureCookie(request?: NextRequest): boolean {
 }
 
 export function getRequestIp(request: NextRequest): string {
-  const forwarded = request.headers.get("x-forwarded-for") || "";
-  return forwarded.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+  // Platform headers are only trusted on the platform that sets (and overwrites) them;
+  // elsewhere a client could send them itself.
+  const platformIp = process.env.VERCEL
+    ? request.headers.get("x-vercel-forwarded-for")
+    : process.env.RENDER
+      ? request.headers.get("cf-connecting-ip") || request.headers.get("true-client-ip")
+      : null;
+  const fromPlatform = platformIp?.split(",")[0]?.trim();
+  if (fromPlatform) return fromPlatform;
+
+  // The leftmost X-Forwarded-For entry is whatever the client sent. Proxies append the
+  // address they saw, so trust the entry added by the nearest trusted proxy, counted
+  // from the right (TRUSTED_PROXY_HOPS, default 1).
+  const hops = Math.max(1, Math.floor(Number(process.env.TRUSTED_PROXY_HOPS)) || 1);
+  const parts = (request.headers.get("x-forwarded-for") || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return parts[parts.length - hops] || parts[0] || request.headers.get("x-real-ip") || "local";
 }
 
 export function setAuthCookies(
@@ -156,7 +175,7 @@ export async function authenticateRequest(
   if (!token) throw new AuthError("Not authenticated");
 
   const payload = verifyJwt(token);
-  if (!payload) throw new AuthError("Invalid session");
+  if (!payload || (payload.sub === DEMO_READER_ID) !== isDummyAuthEnabled()) throw new AuthError("Invalid session");
 
   const session = await prisma.userSession.findUnique({ where: { id: payload.sid } });
   if (!session || session.revokedAt || session.expiresAt <= new Date()) {
@@ -180,6 +199,7 @@ export async function authenticateRequest(
 
   const user = await prisma.user.findUnique({ where: { id: payload.sub } });
   if (!user || !user.emailVerified) throw new AuthError("User not found");
+  if (user.id === DEMO_READER_ID && user.role !== "USER") throw new AuthError("Demo account unavailable", 403);
   if (user.blocked) throw new AuthError("Account is blocked", 403);
 
   void prisma.userSession.update({

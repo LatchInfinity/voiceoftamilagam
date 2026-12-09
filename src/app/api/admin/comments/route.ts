@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isPrismaConfigured } from "@/lib/prisma";
+import { jsonError } from "@/lib/auth/http";
+import { moderateComment, moderatedComments } from "@/lib/comment-moderation";
 import { getDbInstance } from "@/lib/db";
 import { getSessionCookieName, validateSession } from "@/lib/admin-session";
 
@@ -12,7 +15,6 @@ interface ApiResponse {
 }
 
 function isAuthorized(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
   const cookieName = getSessionCookieName();
   const sessionId = request.cookies.get(cookieName)?.value;
   return validateSession(sessionId);
@@ -43,17 +45,20 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status") || "all";
   const newsId = searchParams.get("newsId");
-  const page = parseInt(searchParams.get("page") || "1", 10);
-  const limit = Math.min(parseInt(searchParams.get("limit") || "50", 10), 200);
+  const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.max(1, Math.min(parseInt(searchParams.get("limit") || "50", 10) || 50, 200));
   const offset = (page - 1) * limit;
 
   try {
+    if (isPrismaConfigured()) return NextResponse.json({ success: true, data: await moderatedComments(status, newsId, page, limit) });
     const db = getDbInstance();
 
     let whereClause = "WHERE 1=1";
     const queryParams: unknown[] = [];
 
-    if (status !== "all") {
+    if (status === "flagged") {
+      whereClause += " AND flagged = 1";
+    } else if (status !== "all") {
       whereClause += " AND status = ?";
       queryParams.push(status);
     }
@@ -122,9 +127,11 @@ export async function POST(request: NextRequest) {
   }
 
   const { action, params = {} } = body;
-  const db = getDbInstance();
-
   try {
+    if (isPrismaConfigured()) {
+      return NextResponse.json({ success: true, data: await moderateComment(action, params) });
+    }
+    const db = getDbInstance();
     switch (action) {
       case "sync": {
         const comments = (params.comments as Array<Record<string, unknown>>) || [];
@@ -222,7 +229,6 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ success: false, error: `Unknown action: ${action}` } satisfies ApiResponse, { status: 400 });
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Internal server error";
-    return NextResponse.json({ success: false, error: message } satisfies ApiResponse, { status: 500 });
+    return jsonError(err, "Unable to moderate comment");
   }
 }

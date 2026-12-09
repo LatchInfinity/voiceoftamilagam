@@ -9,6 +9,8 @@ export const AI_IMAGE_CACHE_DIR = path.join(process.cwd(), "data", "ai-image-cac
 const pending = new Map<string, Promise<Buffer>>();
 const FAILURE_COOLDOWN_MS = 60 * 1000;
 const MAX_CONCURRENT_GENERATIONS = 2;
+const MAX_QUEUED_GENERATIONS = 20;
+const QUEUE_FULL_ERROR = "generation_queue_full";
 let activeGenerations = 0;
 const generationQueue: (() => void)[] = [];
 
@@ -84,6 +86,7 @@ async function rememberFailure(key: string): Promise<void> {
 
 async function withGenerationSlot<T>(task: () => Promise<T>): Promise<T> {
   if (activeGenerations >= MAX_CONCURRENT_GENERATIONS) {
+    if (generationQueue.length >= MAX_QUEUED_GENERATIONS) throw new Error(QUEUE_FULL_ERROR);
     await new Promise<void>((resolve) => generationQueue.push(resolve));
   }
   activeGenerations++;
@@ -199,7 +202,8 @@ export async function ensureCachedAiImage(input: {
     return { key, buffer, generated: true, cached: false };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    await rememberFailure(key);
+    // A full queue is load shedding, not a provider failure: no cooldown file.
+    if (message !== QUEUE_FULL_ERROR) await rememberFailure(key);
     console.warn(`[IMAGE FALLBACK] topic=${key} reason=${message}`);
     return { key, buffer: null, generated: false, cached: false, error: message };
   } finally {

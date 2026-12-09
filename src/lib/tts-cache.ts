@@ -1,3 +1,4 @@
+import { getPrisma } from "./prisma";
 import path from "path";
 import { promises as fs } from "fs";
 
@@ -20,7 +21,7 @@ export interface CachedAudioInfo {
 }
 
 export const TTS_CACHE_KEY_RE = /^[a-f0-9]{64}$/;
-export const TTS_CACHE_ROOT = path.join("data", "tts-cache");
+export const TTS_CACHE_ROOT = path.join(/* turbopackIgnore: true */ process.cwd(), "data", "tts-cache");
 
 export function ttsCacheDir(): string {
   return TTS_CACHE_ROOT;
@@ -87,11 +88,16 @@ export function validateAudioUrl(audioUrl: string, request: Request, cacheKey: s
 export async function getCachedAudioInfo(cacheKey: string): Promise<CachedAudioInfo | null> {
   if (!isValidTtsCacheKey(cacheKey)) return null;
 
+  if (process.env.VERCEL) {
+    const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey }, select: { metadata: true, size: true } });
+    if (!asset?.metadata) return null;
+    return { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta };
+  }
   const { audioPath, metaPath } = cachePaths(cacheKey);
   try {
     const [stat, metaRaw] = await Promise.all([
-      fs.stat(audioPath),
-      fs.readFile(metaPath, "utf8"),
+      fs.stat(`data/tts-cache/${cacheKey}.audio`),
+      fs.readFile(`data/tts-cache/${cacheKey}.json`, "utf8"),
     ]);
     const meta = JSON.parse(metaRaw) as CachedAudioMeta;
     const contentType = normalizeAudioContentType(meta.contentType);
@@ -112,11 +118,16 @@ export async function getCachedAudioInfo(cacheKey: string): Promise<CachedAudioI
 }
 
 export async function readCachedAudio(cacheKey: string): Promise<{ audio: Buffer; info: CachedAudioInfo } | null> {
+  if (process.env.VERCEL && isValidTtsCacheKey(cacheKey)) {
+    const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey } });
+    if (!asset?.metadata) return null;
+    return { audio: Buffer.from(asset.bytes), info: { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta } };
+  }
   const info = await getCachedAudioInfo(cacheKey);
   if (!info) return null;
 
   try {
-    const audio = await fs.readFile(info.audioPath);
+    const audio = await fs.readFile(`data/tts-cache/${cacheKey}.audio`);
     if (audio.byteLength <= 0) return null;
     return { audio, info };
   } catch {
@@ -140,6 +151,11 @@ export async function saveCachedAudio(cacheKey: string, audio: Buffer, meta: Cac
     ...(newsId ? { newsId } : {}),
   };
 
+  if (process.env.VERCEL) {
+    const data = { bytes: new Uint8Array(audio), contentType, size: audio.length, metadata: JSON.stringify(nextMeta) };
+    await getPrisma().mediaAsset.upsert({ where: { key: cacheKey }, create: { key: cacheKey, ...data }, update: data });
+    return { audioPath: cacheKey, metaPath: cacheKey, size: audio.length, meta: nextMeta };
+  }
   await fs.mkdir(ttsCacheDir(), { recursive: true });
   await Promise.all([
     fs.writeFile(audioPath, audio),
@@ -156,6 +172,10 @@ export async function saveCachedAudio(cacheKey: string, audio: Buffer, meta: Cac
 
 export async function deleteCachedAudio(cacheKey: string): Promise<void> {
   if (!isValidTtsCacheKey(cacheKey)) return;
+  if (process.env.VERCEL) {
+    await getPrisma().mediaAsset.deleteMany({ where: { key: cacheKey } });
+    return;
+  }
   const { audioPath, metaPath } = cachePaths(cacheKey);
   await Promise.allSettled([
     fs.rm(audioPath, { force: true }),

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDbInstance } from "@/lib/db";
-import { errorMessage, errorStack, type ArticleDbRow, localizeStaticNewsItem, mapArticleRow } from "@/lib/api-utils";
+import { readFeedRows } from "@/lib/feed-reader";
+import { errorMessage, errorStack, type ArticleDbRow, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsItem } from "@/lib/news-policy";
-import { newsData } from "@/lib/news";
+import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,12 +19,11 @@ const NO_STORE_HEADERS = {
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
   const { id } = await params;
-  const db = getDbInstance();
   const language = languageFromRequest(_request);
   const freshCutoff = new Date(Date.now() - NEWS_RETENTION_MS).toISOString();
   const allowedCategoryPlaceholders = TAMIL_NADU_NEWS_CATEGORIES.map(() => "?").join(", ");
 
-  const row = db.prepare(`
+  const [row] = await readFeedRows<ArticleDbRow>(`
     SELECT id, title, headline, summary, content,
            english_title, english_headline, english_summary, english_content, translation_provider, translation_updated_at,
            source, source_url, source_logo_url,
@@ -34,23 +33,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
            plays_count, shares_count, saves_count, reactions_count,
            category, published_at, language, audio_generated, retention, created_at, updated_at,
            slug, search_keywords, tags
-    FROM articles WHERE id = ? AND category IN (${allowedCategoryPlaceholders}) AND published_at >= ?
-  `).get(id, ...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff) as ArticleDbRow | undefined;
+    FROM articles WHERE id = ? AND retention != 'archived' AND category IN (${allowedCategoryPlaceholders}) AND published_at >= ?
+  `, id, ...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff);
 
   if (!row) {
-    const fallback = newsData.find((item) => item.id === id);
-    if (fallback) {
-      return NextResponse.json(localizeStaticNewsItem(fallback, language), { headers: NO_STORE_HEADERS });
-    }
     return NextResponse.json({ error: "Article not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }
 
+  await ensureTamilRows([row], language);
   const mapped = mapArticleRow(row, { language });
   if (!isDisplayableNewsItem(mapped)) {
-    const fallback = newsData.find((item) => item.id === id);
-    if (fallback) {
-      return NextResponse.json(localizeStaticNewsItem(fallback, language), { headers: NO_STORE_HEADERS });
-    }
     return NextResponse.json({ error: "Article not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }
 

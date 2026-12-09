@@ -51,6 +51,10 @@ export default function NewsMonitorPage() {
   };
 
   const handleAction = async (action: string, articleId: string) => {
+    // Delete is permanent (no soft-delete or undo) and sits next to Hide.
+    if (action === "delete-article" && !window.confirm("Permanently delete this article? This cannot be undone.")) {
+      return;
+    }
     try {
       await fetch("/api/admin/actions", {
         method: "POST",

@@ -1,3 +1,4 @@
+import { verifyPhoneNumber } from "@/lib/auth/mobile-otp";
 import { NextRequest, NextResponse } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { checkRateLimit } from "@/lib/auth/rate-limit";
@@ -21,7 +22,7 @@ import {
   normalizeEmail,
   normalizeMobileNumber,
 } from "@/lib/auth/validation";
-import { isDummyAuthEnabled } from "@/lib/auth/dummy-session";
+import { DEMO_CREDENTIALS, isDummyAuthEnabled } from "@/lib/auth/demo";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
@@ -54,20 +55,6 @@ function emailPurpose(purpose: AuthOtpPurpose): "signup" | "login" | "reset" {
 
 function isMobileOtpRequest(body: RequestOtpBody): boolean {
   return typeof body.mobileNumber === "string" || !body.email;
-}
-
-function dummyWhatsAppOtpResponse(extra: Record<string, unknown> = {}) {
-  return NextResponse.json(
-    {
-      success: true,
-      dummy: true,
-      message: "Dummy WhatsApp OTP sent. Enter any 6-digit code.",
-      resendCooldownSeconds: Math.ceil(OTP_RESEND_COOLDOWN_MS / 1000),
-      expiresInSeconds: Math.ceil(OTP_TTL_MS / 1000),
-      ...extra,
-    },
-    { headers: noStoreHeaders() },
-  );
 }
 
 async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purpose: AuthOtpPurpose) {
@@ -103,7 +90,6 @@ async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purp
   }
 
   if (!isPrismaConfigured()) {
-    if (isDummyAuthEnabled()) return dummyWhatsAppOtpResponse();
     return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
   }
 
@@ -124,7 +110,8 @@ async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purp
     return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
   }
 
-  return dummyWhatsAppOtpResponse({ remainingResends: MAX_OTP_REQUESTS_PER_WINDOW - 1 });
+  await verifyPhoneNumber(mobileNumber);
+  return NextResponse.json({ success: true, resendCooldownSeconds: OTP_RESEND_COOLDOWN_MS / 1000 }, { headers: noStoreHeaders() });
 }
 
 export async function POST(request: NextRequest) {
@@ -132,8 +119,14 @@ export async function POST(request: NextRequest) {
     requireSameOrigin(request);
     const body = await request.json().catch(() => ({})) as RequestOtpBody;
     const purpose = getPurpose(body);
+    if (isDummyAuthEnabled()) {
+      if (purpose !== "LOGIN" || normalizeMobileNumber(body.mobileNumber) !== DEMO_CREDENTIALS.mobileNumber) {
+        return NextResponse.json({ success: false, error: "Use the demo mobile number" }, { status: 400, headers: noStoreHeaders() });
+      }
+      return NextResponse.json({ success: true, dummy: true }, { headers: noStoreHeaders() });
+    }
     if (isMobileOtpRequest(body)) {
-      return requestMobileOtp(request, body, purpose);
+      return await requestMobileOtp(request, body, purpose);
     }
 
     const email = normalizeEmail(body.email);
@@ -150,13 +143,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (!isPrismaConfigured()) {
-      if (isDummyAuthEnabled()) {
-        return NextResponse.json({
-          success: true,
-          dummy: true,
-          message: "Dummy auth enabled. Enter any 6-digit code.",
-        }, { headers: noStoreHeaders() });
-      }
       return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
     }
 

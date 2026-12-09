@@ -3,6 +3,7 @@ import type { RSSSourceConfig } from "./types";
 export const oneIndiaTamil: RSSSourceConfig = {
   id: "oneindia-tamil-latest",
   name: "OneIndia Tamil Latest",
+  publisher: "OneIndia Tamil",
   nameTa: "ஒன்இந்தியா தமிழ்",
   feedUrl: "https://tamil.oneindia.com/rss/feeds/tamil-news-fb.xml",
   websiteUrl: "https://tamil.oneindia.com",
@@ -62,4 +63,4 @@ export const oneIndiaTamilFeeds: RSSSourceConfig[] = [
     category: "technology",
     active: true,
   },
-];
+].map((source) => ({ ...source, publisher: "OneIndia Tamil" }));

@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import { getDbInstance } from "@/lib/db";
+import { readFeedRows } from "@/lib/feed-reader";
+import { moderatedComments } from "@/lib/comment-moderation";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
+import { getRequestIp } from "@/lib/auth/session";
 import { RSS_SOURCES } from "@/lib/rss/sources";
 import {
   getSessionCookieName,
@@ -111,7 +114,6 @@ interface FeedErrorRow {
 }
 
 function isAuthorized(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
   const cookieName = getSessionCookieName();
   const sessionId = request.cookies.get(cookieName)?.value;
   return validateSession(sessionId);
@@ -376,51 +378,17 @@ function handleRss(db: ReturnType<typeof getDbInstance>) {
   }, { databaseSources: [], configSources: [] });
 }
 
-function handleNews(db: ReturnType<typeof getDbInstance>, searchParams: URLSearchParams) {
-  return safeQuery(() => {
-    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10));
-    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20", 10)));
-    const q = searchParams.get("q") || "";
-    const offset = (page - 1) * limit;
-
-    let articles: ArticleRow[];
-    let total: number;
-
-    if (q) {
-      const likePattern = `%${q}%`;
-      const countRow = db
-        .prepare("SELECT COUNT(*) as c FROM articles WHERE title LIKE ? OR headline LIKE ? OR summary LIKE ?")
-        .get(likePattern, likePattern, likePattern) as { c: number };
-      total = countRow.c;
-      articles = db
-        .prepare(
-          `SELECT id, title, headline, summary, source, source_url, category, district, language,
-                  image_url, ai_image_url, ai_image_prompt, ai_video_url, video_status,
-                  audio_generated, plays_count, shares_count, saves_count, reactions_count,
-                  published_at, created_at, updated_at, translation_provider, retention
-           FROM articles
-           WHERE title LIKE ? OR headline LIKE ? OR summary LIKE ?
-           ORDER BY published_at DESC
-           LIMIT ? OFFSET ?`
-        )
-        .all(likePattern, likePattern, likePattern, limit, offset) as ArticleRow[];
-    } else {
-      const countRow = db
-        .prepare("SELECT COUNT(*) as c FROM articles")
-        .get() as { c: number };
-      total = countRow.c;
-      articles = db
-        .prepare(
-          `SELECT id, title, headline, summary, source, source_url, category, district, language,
-                  image_url, ai_image_url, ai_image_prompt, ai_video_url, video_status,
-                  audio_generated, plays_count, shares_count, saves_count, reactions_count,
-                  published_at, created_at, updated_at, translation_provider, retention
-           FROM articles
-           ORDER BY published_at DESC
-           LIMIT ? OFFSET ?`
-        )
-        .all(limit, offset) as ArticleRow[];
-    }
+async function handleNews(searchParams: URLSearchParams) {
+    const page = Math.max(1, parseInt(searchParams.get("page") || "1", 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get("limit") || "20", 10) || 20));
+    const search = searchParams.get("q") || "";
+    const where = search ? "WHERE title LIKE ? OR headline LIKE ? OR summary LIKE ?" : "";
+    const terms = search ? Array<string>(3).fill(`%${search}%`) : [];
+    const [count] = await readFeedRows<{ total: number }>(`SELECT COUNT(*) as total FROM articles ${where}`, ...terms);
+    const total = count.total;
+    const articles = await readFeedRows<ArticleRow>(
+      `SELECT * FROM articles ${where} ORDER BY published_at DESC, id LIMIT ? OFFSET ?`, ...terms, limit, (page - 1) * limit,
+    );
 
     return {
       articles: articles.map((a) => ({
@@ -454,7 +422,7 @@ function handleNews(db: ReturnType<typeof getDbInstance>, searchParams: URLSearc
       limit,
       totalPages: Math.ceil(total / limit),
     };
-  }, { articles: [], total: 0, page: 1, limit: 20, totalPages: 0 });
+
 }
 
 function handleImages(db: ReturnType<typeof getDbInstance>, searchParams: URLSearchParams) {
@@ -1173,12 +1141,12 @@ function handlePerformance(db: ReturnType<typeof getDbInstance>) {
 const failedAuthAttempts: Array<{ timestamp: string; ip: string; reason: string }> = [];
 
 function handleSecurity(request: NextRequest) {
-  const ip = request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "unknown";
+  const ip = getRequestIp(request);
   return {
     recentFailedAttempts: failedAuthAttempts.slice(-50),
     totalFailedAttempts: failedAuthAttempts.length,
     sessionCookieName: getSessionCookieName(),
-    rateLimitNote: "Rate limiting is handled at the infrastructure level.",
+    rateLimitNote: "Admin login is rate limited in-app per IP and per email (in-memory, per server instance).",
     ip,
   };
 }
@@ -1221,11 +1189,22 @@ export async function GET(request: NextRequest) {
       case "dashboard":
         data = await handleDashboard(db);
         break;
-      case "rss":
-        data = handleRss(db);
+      case "rss": {
+        const rss = handleRss(db);
+        if (process.env.VERCEL) {
+          const settings = new Map((await getPrisma().feedSetting.findMany()).map((s) => [s.id, s.active]));
+          const recent = new Map(rss.databaseSources.map((s) => [s.id, s]));
+          rss.databaseSources = rss.configSources.map((s) => ({
+            id: s.id, name: s.name, nameTa: s.nameTa, feedUrl: s.feedUrl || "", websiteUrl: s.websiteUrl || "",
+            logoUrl: s.logoUrl || "", category: s.category || "general", lastFetchedAt: null, lastError: null,
+            errorCount: 0, createdAt: "", ...recent.get(s.id), active: settings.get(s.id) ?? s.active,
+          }));
+        }
+        data = rss;
         break;
+      }
       case "news":
-        data = handleNews(db, searchParams);
+        data = await handleNews(searchParams);
         break;
       case "images":
         data = handleImages(db, searchParams);
@@ -1249,7 +1228,7 @@ export async function GET(request: NextRequest) {
         data = handleUsers(db);
         break;
       case "comments":
-        data = handleComments(db);
+        data = isPrismaConfigured() ? await moderatedComments("all", null, 1, 100) : handleComments(db);
         break;
       case "costs":
         data = handleCosts(db);

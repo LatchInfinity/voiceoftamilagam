@@ -1,15 +1,15 @@
 # Kural
 
-Kural is a Tamil-first, mobile-first news reader built with Next.js, React, Zustand, SQLite, RSS ingestion, and browser speech playback. The app keeps your original concept: a first-time login/register screen appears once, then the selected user profile is stored in the browser with Zustand/localStorage so the same browser opens directly into the app next time.
+Kural is a Tamil-first, mobile-first news reader built with Next.js, React, Zustand, SQLite, RSS ingestion, and browser speech playback. Readers sign in with their mobile number. A session cookie keeps returning readers signed in.
 
 ## Current focus
 
 - Mobile-first Tamil Nadu news experience.
 - Tamil Nadu-only RSS filtering before articles enter the database.
 - Free RSS/public feed coverage first; optional paid/API providers are disabled by default.
-- Browser-local profile/login persistence.
+- PostgreSQL-backed reader accounts and sessions.
 - Male/female/auto voice preference using the browser SpeechSynthesis engine.
-- Client refresh every 5 minutes and a Vercel cron route for server-side feed sync.
+- Client refresh every minute and a Vercel cron route for server-side feed sync.
 - Optional admin dashboard for developers only, disabled in production unless explicitly enabled.
 
 ## Getting started
@@ -22,28 +22,25 @@ npm run build
 npm run dev
 ```
 
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. The local development server opens in demo mode. Choose **Continue** with the prefilled mobile number **9000000000**, then enter the demo code **123456**. The demo signs in a sample reader without sending a WhatsApp message.
 
 ## Environment variables
 
-Copy the example file and fill only what you use:
+For production, configure `DATABASE_URL`, an `AUTH_SECRET` of at least 32 characters, and `CRON_SECRET`. Apply the included PostgreSQL migrations with `npm run db:migrate` before starting the new version. The reader-storage migration signs out existing mobile accounts so readers can verify their number again.
 
-```bash
-cp .env.example .env.local
-```
+This edition uses demo sign-in by default, including hosted builds. For a hosted demo, configure a private `AUTH_SECRET` of at least 32 characters to sign reader sessions. With PostgreSQL configured, demo visitors share a dedicated sample reader and its activity. Without PostgreSQL, local demo sign-in uses a signed cookie.
 
-Free RSS mode works without API keys. Optional keys are only needed if you enable AI analysis, AI images, or API-backed news providers.
-
+Set `KURAL_DUMMY_AUTH=false` to use real reader accounts. Live mobile sign-in uses a WhatsApp-enabled Twilio Verify service with `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_VERIFY_SERVICE_SID` configured on the server.
 
 ## Native SQLite and Next.js runtime note
 
-`better-sqlite3` is a native Node.js package. Files that import it must stay on the Node.js server runtime and must not be imported by client components, Edge routes, or instrumentation. The project keeps `src/instrumentation.ts` intentionally empty and sets `export const runtime = "nodejs"` on routes that touch SQLite, RSS sync, image generation, or filesystem uploads.
+`better-sqlite3` runs in the Node.js runtime. Routes that touch SQLite use `export const runtime = "nodejs"`. On self-hosted production servers, `src/instrumentation.ts` loads the RSS scheduler inside its Node.js branch. On Vercel, the cron route runs feed sync.
 
 If you see `Module not found: Can't resolve 'fs'` with an import trace through `better-sqlite3`, it means a server-only file was pulled into a browser/Edge bundle. Check the import trace and remove that server import from client/instrumentation code.
 
 ## News updates every 5 minutes
 
-The browser calls `/api/news` every 5 minutes through the Zustand news store. The repository also includes `vercel.json`:
+The browser calls `/api/news` every minute through the Zustand news store. The repository also includes `vercel.json`:
 
 ```json
 {
@@ -103,17 +100,11 @@ Recommended for boss demo: keep admin disabled and show the mobile reader experi
 
 ## Browser voice
 
-Kural uses the browser Web Speech API through `SpeechSynthesis`. The app exposes Tamil/English language, speed, voice picker, and male/female/auto preference. Voice quality depends on the device/browser voices installed on the user device. For studio-quality human-like voices, replace or extend the engine with a cloud TTS provider later.
+New narration uses ElevenLabs when configured and browser speech synthesis otherwise. Available Tamil and English voices depend on the browser and operating system.
 
-## Local profile concept
+## Database and generated media
 
-The app intentionally stores the current user in the browser. Returning users on the same browser do not see login again.
-
-This is good for a demo, prototype, or low-risk reader app. It is not server authentication and should not be used for sensitive accounts or payments.
-
-## Database
-
-Local development uses SQLite in `data/`. On Vercel, the app falls back to `/tmp/kural-data` to avoid write errors. That is fine for demos but not durable. For real production traffic, use durable storage such as Turso/libSQL, Neon/Supabase Postgres, or another hosted database, and move uploads/generated images to object storage.
+Local development uses SQLite for feed ingestion. Vercel uses SQLite as temporary ingestion workspace and PostgreSQL for serving articles, feed settings, sync coordination, admin credentials, generated narration and profile photos. Self-hosted installations can continue using a persistent SQLite volume. Development-mode admin credentials and caches are local runtime files.
 
 ## Useful scripts
 

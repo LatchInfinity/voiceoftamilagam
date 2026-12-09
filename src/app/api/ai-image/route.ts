@@ -1,4 +1,4 @@
-import { stableImageSeed } from "@/lib/ai-image-url";
+import { knownTopicImagePrompt, stableImageSeed } from "@/lib/ai-image-url";
 import {
   ensureCachedAiImage,
   isExternalAiImageGenerationDisabled,
@@ -17,11 +17,16 @@ function clampNumber(value: string | null, fallback: number, min: number, max: n
   return Math.min(max, Math.max(min, Math.round(parsed)));
 }
 
-function imageResponse(buffer: Buffer, cacheStatus: string, key: string): Response {
+const IMMUTABLE_CACHE = "public, max-age=31536000, immutable";
+// Stand-in images (another topic's photo, the SVG placeholder) must not be pinned
+// to this URL for a year: the real image may be generated later.
+const FALLBACK_CACHE = "public, max-age=300";
+
+function imageResponse(buffer: Buffer, cacheStatus: string, key: string, cacheControl = IMMUTABLE_CACHE): Response {
   return new Response(new Uint8Array(buffer), {
     headers: {
       "Content-Type": "image/jpeg",
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": cacheControl,
       "X-Image-Cache": cacheStatus,
       "X-Image-Topic": key,
     },
@@ -58,7 +63,7 @@ function localFallbackImageResponse(key: string, width: number, height: number):
   return new Response(svg, {
     headers: {
       "Content-Type": "image/svg+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": FALLBACK_CACHE,
       "X-Image-Cache": "local-render-fallback",
       "X-Image-Topic": key,
     },
@@ -80,12 +85,15 @@ export async function GET(request: Request) {
     return imageResponse(cached, "hit", key);
   }
 
-  if (!prompt) {
-    console.warn(`[IMAGE FALLBACK] route=/api/ai-image reason=missing_prompt topic=${key}`);
-    return new Response("AI image prompt missing", { status: 400 });
+  // Generate only for the fixed set of article topics, with a server-built prompt.
+  // The client's prompt/seed never reach the provider, so arbitrary requests cannot
+  // fill the disk, flood the queue, or overwrite a real topic's cached image.
+  const serverPrompt = topicKey ? knownTopicImagePrompt(key) : null;
+  if (!serverPrompt) {
+    return localFallbackImageResponse(key, width, height);
   }
 
-  const result = await ensureCachedAiImage({ topicKey, prompt, width, height, seed });
+  const result = await ensureCachedAiImage({ topicKey: key, prompt: serverPrompt, width, height, seed: stableImageSeed(key) });
   if (!result.buffer) {
     const externalGenerationDisabled = isExternalAiImageGenerationDisabled();
     const related = await readRelatedCachedAiImage(result.key);
@@ -93,7 +101,7 @@ export async function GET(request: Request) {
       if (!externalGenerationDisabled) {
         console.warn(`[IMAGE FALLBACK] route=/api/ai-image reason=${result.error || "generation_failed"} topic=${result.key} related=${related.key}`);
       }
-      return imageResponse(related.buffer, "related-hit", related.key);
+      return imageResponse(related.buffer, "related-hit", related.key, FALLBACK_CACHE);
     }
     if (externalGenerationDisabled) {
       return localFallbackImageResponse(result.key, width, height);

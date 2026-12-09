@@ -1,6 +1,8 @@
 "use client";
+import { csrfHeaders } from "@/lib/client-auth";
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useBrowserNarration } from "./use-browser-narration";
 import { useAudioStore } from "@/store/audio-store";
 import type { AudioProvider, AudioTrack } from "@/lib/audio-engine";
 import { getArticleSpeechText, isMostlyTamil } from "@/lib/news-text";
@@ -78,6 +80,31 @@ function abortError(): DOMException {
   return new DOMException("Audio request was aborted", "AbortError");
 }
 
+const MEDIA_ERR_DECODE = 3;
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
+// corrupt: the server's cached file itself is bad, so a forced regeneration can help.
+// status: HTTP status of a failed /api/tts call (4xx responses are not retried).
+class AudioLoadError extends Error {
+  corrupt: boolean;
+  status: number;
+
+  constructor(message: string, options: { corrupt?: boolean; status?: number } = {}) {
+    super(message);
+    this.name = "AudioLoadError";
+    this.corrupt = Boolean(options.corrupt);
+    this.status = options.status || 0;
+  }
+}
+
+function isCorruptAudioError(err: unknown): boolean {
+  return err instanceof AudioLoadError && err.corrupt;
+}
+
+function isRetryableAudioError(err: unknown): boolean {
+  return !(err instanceof AudioLoadError && err.status >= 400 && err.status < 500);
+}
+
 function createEnglishNarration(track: AudioTrack): string {
   const script = (track.script || "").trim();
   if (script && !isMostlyTamil(script)) return script;
@@ -118,10 +145,10 @@ async function probeAudioUrl(audioUrl: string, signal: AbortSignal): Promise<voi
     });
 
     if (!response.ok) {
-      throw new Error(`Audio URL returned HTTP ${response.status}`);
+      throw new AudioLoadError(`Audio URL returned HTTP ${response.status}`, { corrupt: response.status === 404 });
     }
     if (!isSupportedAudioType(contentType)) {
-      throw new Error(`Audio URL returned invalid content-type: ${contentType || "unknown"}`);
+      throw new AudioLoadError(`Audio URL returned invalid content-type: ${contentType || "unknown"}`, { corrupt: true });
     }
   } finally {
     window.clearTimeout(timeout);
@@ -140,7 +167,7 @@ async function requestTtsAudio(
 ): Promise<TtsReadyResponse & { audioUrl: string }> {
   const response = await fetch("/api/tts", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...csrfHeaders() },
     body: JSON.stringify({
       newsId: track.articleId,
       text: narration,
@@ -168,15 +195,16 @@ async function requestTtsAudio(
   });
 
   if (!response.ok) {
-    throw new Error(data.error || data.message || response.statusText || "Audio request failed");
+    throw new AudioLoadError(data.error || data.message || response.statusText || "Audio request failed", { status: response.status });
   }
   if (data.status !== "ready") {
     throw new Error(`Audio API returned status=${data.status || "unknown"}`);
   }
 
+  if (data.provider === "browser") return { ...data, audioUrl: "" };
   const audioUrl = resolveAudioUrl(data.audioUrl);
   if (!isSupportedAudioType(data.contentType)) {
-    throw new Error(`Audio API returned invalid content-type: ${data.contentType || "unknown"}`);
+    throw new AudioLoadError(`Audio API returned invalid content-type: ${data.contentType || "unknown"}`, { corrupt: true });
   }
 
   console.log("[AUDIO URL]", {
@@ -212,7 +240,10 @@ function waitForAudioCanPlay(audio: HTMLAudioElement, signal: AbortSignal): Prom
     };
     const handleError = () => {
       cleanup();
-      reject(new Error(mediaErrorMessage(audio)));
+      const code = audio.error?.code || 0;
+      reject(new AudioLoadError(mediaErrorMessage(audio), {
+        corrupt: code === MEDIA_ERR_DECODE || code === MEDIA_ERR_SRC_NOT_SUPPORTED,
+      }));
     };
     const handleAbort = () => {
       cleanup();
@@ -226,6 +257,8 @@ function waitForAudioCanPlay(audio: HTMLAudioElement, signal: AbortSignal): Prom
 }
 
 export default function GlobalAudioProvider({ children }: GlobalAudioProviderProps) {
+  useBrowserNarration();
+  const audioProvider = useAudioStore((s) => s.audioProvider);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const lastEndedAdvanceRef = useRef<string>("");
@@ -267,6 +300,8 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
     const audio = audioRef.current;
     if (!audio) return;
 
+    // load() resets playbackRate to defaultPlaybackRate, so set both to keep the speed across tracks.
+    audio.defaultPlaybackRate = speed;
     audio.playbackRate = speed;
   }, [speed]);
 
@@ -321,6 +356,16 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
 
       void audio.play().catch(() => undefined);
     };
+    const handleExternalPause = () => {
+      const state = useAudioStore.getState();
+      if (!state.isPlaying || state.isLoading || !audio.src || audio.ended) return;
+
+      const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
+      if (duration > 0 && audio.currentTime >= duration - 0.35) return;
+
+      // The OS, headset or lock screen paused the element: sync the store instead of resuming.
+      state.pause();
+    };
     const handleReady = () => {
       logLoaded("canplay");
       useAudioStore.getState().setAudioLoading(false);
@@ -370,6 +415,8 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
       if (audio.error?.code === MEDIA_ERR_ABORTED) return;
       console.error("[AUDIO ERROR]", audioErrorDetails(audio));
       useAudioStore.getState().setError(t("audio.playbackFailed"));
+      // The element is now in an error state; clearing the URL makes the next Play reload the track.
+      useAudioStore.setState({ audioUrl: "" });
     };
 
     audio.addEventListener("loadedmetadata", handleLoadedMetadata);
@@ -377,7 +424,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
     audio.addEventListener("timeupdate", handleProgress);
     audio.addEventListener("canplay", handleReady);
     audio.addEventListener("playing", handlePlaying);
-    audio.addEventListener("pause", resumeIfUnexpectedlyPaused);
+    audio.addEventListener("pause", handleExternalPause);
     audio.addEventListener("ended", handleEnded);
     audio.addEventListener("error", handleError);
 
@@ -387,7 +434,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
       audio.removeEventListener("timeupdate", handleProgress);
       audio.removeEventListener("canplay", handleReady);
       audio.removeEventListener("playing", handlePlaying);
-      audio.removeEventListener("pause", resumeIfUnexpectedlyPaused);
+      audio.removeEventListener("pause", handleExternalPause);
       audio.removeEventListener("ended", handleEnded);
       audio.removeEventListener("error", handleError);
     };
@@ -395,13 +442,13 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || requestedSeek === null) return;
+    if (audioProvider === "browser" || !audio || requestedSeek === null) return;
 
     const target = Math.max(0, Math.min(requestedSeek, Number.isFinite(audio.duration) ? audio.duration : requestedSeek));
     audio.currentTime = target;
     updateProgress(target, audio.duration || undefined);
     clearRequestedSeek();
-  }, [clearRequestedSeek, requestedSeek, updateProgress]);
+  }, [audioProvider, clearRequestedSeek, requestedSeek, updateProgress]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -426,7 +473,6 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
 
     const loadAudio = async () => {
       setAudioLoading(true);
-      setError(null);
 
       try {
         const narration = language === "ta"
@@ -436,8 +482,10 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
         if (controller.signal.aborted) return;
 
         let lastError: unknown = null;
+        let regenerate = false;
         for (let attempt = 0; attempt < 2; attempt += 1) {
-          const forceRegenerate = attempt === 1;
+          // Only ask the server to regenerate (paid) when its cached file was actually bad.
+          const forceRegenerate = regenerate;
           try {
             console.log("[AUDIO START]", {
               articleId: currentTrack.articleId,
@@ -455,6 +503,15 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
               controller.signal,
             );
 
+            if (controller.signal.aborted) return;
+            if (ready.provider === "browser") {
+              if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+                setError(t("audio.playbackFailed"));
+                return;
+              }
+              setAudioReady("", narration, "browser");
+              return;
+            }
             await probeAudioUrl(ready.audioUrl, controller.signal);
             if (controller.signal.aborted) return;
 
@@ -468,6 +525,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
             audio.load();
             await waitForAudioCanPlay(audio, controller.signal);
             if (controller.signal.aborted) return;
+            audio.playbackRate = useAudioStore.getState().speed;
 
             const provider = providerFromValue(ready.provider);
             const notice = ready.voiceName ? t("audio.voiceNotice", { name: ready.voiceName }) : null;
@@ -486,6 +544,8 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
                   setError(t("audio.tapPlay"));
                   return;
                 }
+                // play() was interrupted by pause(); the audio is fine, so don't retry.
+                if (name === "AbortError") return;
                 throw err;
               }
             }
@@ -494,15 +554,19 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
           } catch (err) {
             if (controller.signal.aborted) return;
             lastError = err;
+            const retrying = attempt === 0 && isRetryableAudioError(err);
+            regenerate = isCorruptAudioError(err);
             console.error("[AUDIO ERROR]", {
               articleId: currentTrack.articleId,
               attempt: attempt + 1,
-              retrying: attempt === 0,
+              retrying,
+              regenerate: retrying && regenerate,
               message: err instanceof Error ? err.message : String(err),
             });
             audio.pause();
             audio.removeAttribute("src");
             audio.load();
+            if (!retrying) break;
           }
         }
 
@@ -520,7 +584,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
 
   useEffect(() => {
     const audio = audioRef.current;
-    if (!audio || !currentTrack) return;
+    if (audioProvider === "browser" || !audio || !currentTrack) return;
 
     if (!isPlaying) {
       audio.pause();
@@ -548,7 +612,7 @@ export default function GlobalAudioProvider({ children }: GlobalAudioProviderPro
       });
       setError(name === "NotAllowedError" ? t("audio.tapPlay") : t("audio.playbackCouldNotStart"));
     });
-  }, [audioUrl, currentTrack, isPlaying, setAudioLoading, setError, t]);
+  }, [audioProvider, audioUrl, currentTrack, isPlaying, setAudioLoading, setError, t]);
 
   useEffect(() => () => {
     abortRef.current?.abort();

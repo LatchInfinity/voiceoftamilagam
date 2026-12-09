@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
-import { authenticateRequest } from "@/lib/auth/session";
+import { AuthError, authenticateRequest } from "@/lib/auth/session";
+import { DEMO_READER_ID } from "@/lib/auth/demo";
 import { jsonError, noStoreHeaders, requireSameOrigin } from "@/lib/auth/http";
-import { authenticateDummyRequest, isDummyAuthEnabled } from "@/lib/auth/dummy-session";
+import { authenticateDummyRequest, isDummyAuthEnabled, setDummyAuthCookies } from "@/lib/auth/dummy-session";
 import { isLanguagePreference, normalizeName, normalizeProfileImage } from "@/lib/auth/validation";
 import { toPublicUser } from "@/lib/auth/user";
 
@@ -42,7 +43,10 @@ export async function PATCH(request: NextRequest) {
         if (typeof body.name === "string") updatedUser.username = updatedUser.name;
         if ("profileImage" in body) updatedUser.profileImage = normalizeProfileImage(body.profileImage);
         if (isLanguagePreference(body.preferredLanguage)) updatedUser.language = body.preferredLanguage;
-        return NextResponse.json({ success: true, user: updatedUser }, { headers: noStoreHeaders() });
+        const response = NextResponse.json({ success: true, user: updatedUser }, { headers: noStoreHeaders() });
+        // There is no database in this mode, so the signed session cookie is where these changes persist.
+        setDummyAuthCookies(response, updatedUser, request);
+        return response;
       }
       return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
     }
@@ -54,6 +58,11 @@ export async function PATCH(request: NextRequest) {
       profileImage?: unknown;
       preferredLanguage?: unknown;
     };
+
+    // The demo reader is one row shared by every demo visitor, so its name and picture stay fixed.
+    if (auth.user.id === DEMO_READER_ID && (typeof body.name === "string" || "profileImage" in body)) {
+      throw new AuthError("Demo profile is read-only", 403);
+    }
 
     const data: { name?: string; profileImage?: string | null; preferredLanguage?: string } = {};
     if (typeof body.name === "string") data.name = normalizeName(body.name, auth.user.email);

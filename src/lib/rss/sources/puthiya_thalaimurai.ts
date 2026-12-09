@@ -5,7 +5,7 @@ export const puthiyaThalaimurai: RSSSourceConfig = {
   id: "puthiya-thalaimurai",
   name: "Puthiya Thalaimurai",
   nameTa: "புதிய தலைமுறை",
-  feedUrl: "https://www.puthiyathalaimurai.com/rss",
+  feedUrl: "https://www.puthiyathalaimurai.com/stories.rss",
   websiteUrl: "https://www.puthiyathalaimurai.com",
   logoUrl: "https://www.puthiyathalaimurai.com/favicon.ico",
   category: "general",

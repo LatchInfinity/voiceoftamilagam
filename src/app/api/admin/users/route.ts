@@ -13,7 +13,6 @@ interface ApiResponse {
 }
 
 function isAuthorized(request: NextRequest): boolean {
-  if (process.env.NODE_ENV !== "production") return true;
   const cookieName = getSessionCookieName();
   const sessionId = request.cookies.get(cookieName)?.value;
   return validateSession(sessionId);

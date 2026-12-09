@@ -20,5 +20,7 @@ export const dinamalar: RSSSourceConfig = {
     dateSelector: "time, .date, .published, .time",
     dateParse: parseRelativeDate,
     linkPrefix: "https://www.dinamalar.com",
+    // Article URLs end in a numeric id, e.g. /news/tamil-nadu-news/<slug>/4397675
+    articleUrlPattern: /\/\d{6,}\/?$/,
   },
 };

@@ -1478,6 +1478,15 @@ body {
 
 }
 
+.kural-mini-player {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(0.875rem + env(safe-area-inset-bottom));
+  z-index: 90;
+  width: min(24rem, calc(100% - 2rem));
+  margin-inline: auto;
+}
+
 @media (max-width: 767px) {
   body {
     background: var(--mobile-bg);
@@ -1535,12 +1544,16 @@ body {
     transform: translateX(-50%);
   }
 
-  .kural-mobile-mini-player {
-    position: fixed;
-    left: max(0.6rem, calc((100vw - 430px) / 2 + 0.6rem));
-    right: max(0.6rem, calc((100vw - 430px) / 2 + 0.6rem));
-    bottom: calc(3.85rem + env(safe-area-inset-bottom));
-    z-index: 71;
+  .kural-mini-player {
+    max-width: 18rem;
+  }
+
+  body:has(.kural-mobile-bottom-nav) .kural-mini-player {
+    bottom: calc(4rem + env(safe-area-inset-bottom));
+  }
+
+  body:has(.kural-mini-player) .kural-mobile-shell {
+    padding-bottom: calc(7.5rem + env(safe-area-inset-bottom));
   }
 
   .kural-mobile-icon-button {

@@ -10,7 +10,7 @@ import {
   getArticleHeadlineText,
 } from "@/lib/news-text";
 import { resolveArticleVideo } from "@/lib/news-video";
-import { getArticleTopicImage } from "@/lib/ai-image-url";
+import { illustrationUrl, resolveNewsIllustrationKey } from "@/lib/news-illustration";
 import type { LanguageCode } from "@/lib/i18n";
 
 export interface ArticleDbRow {
@@ -84,10 +84,36 @@ function firstReadableEnglishSentence(value: string, maxLength = 180): string {
   return `${sentence.slice(0, maxLength - 3).trim()}...`;
 }
 
+function isShortTitleTag(value: string): boolean {
+  const text = value.trim();
+  return Boolean(text) && text.length <= 25 && text.split(/\s+/).length <= 2;
+}
+
+// Rows ingested before cleanNewsTitle handled "Place | Headline" video titles were
+// stored with only the place tag ("Salem"). Their summary still carries the full
+// feed text, so recover the real headline from it at read time.
+function recoverTruncatedTitle(title: string, rawSummary: string | null | undefined): string {
+  if (!isShortTitleTag(title) || !rawSummary) return "";
+  const head = rawSummary.split(/\s#|\n/)[0]?.trim() || "";
+  if (!head) return "";
+  const pipe = head.match(/^([^|]{1,25}?)\s*\|\s*(.+)$/);
+  if (pipe) {
+    if (pipe[1].trim().toLowerCase() !== title.toLowerCase()) return "";
+    const recovered = cleanNewsTitle(pipe[2]);
+    return recovered && !isShortTitleTag(recovered) ? recovered : "";
+  }
+  // Video feeds without the prefix: "<Tamil headline> #tag #tag" under a Latin tag title.
+  if (TAMIL_TEXT_RE.test(title) || !TAMIL_TEXT_RE.test(head) || !/\s#/.test(rawSummary) || head.length > 180) return "";
+  const recovered = cleanNewsTitle(head);
+  return recovered && !isShortTitleTag(recovered) ? recovered : "";
+}
+
 function readableEnglishHeadline(candidate: string, englishSummary: string): string {
-  const headline = cleanNewsTitle(candidate);
+  // Video-feed summaries end in "#tag #tag" runs that do not belong in a headline.
+  const headline = cleanNewsTitle(candidate.split(/\s#\p{L}/u)[0] || candidate);
   if (headline && !TAMIL_TEXT_RE.test(headline)) return headline;
-  return firstReadableEnglishSentence(englishSummary) || "Tamil Nadu News";
+  const summaryText = englishSummary.split(/\s#[\p{L}\p{N}_]/u)[0] || englishSummary;
+  return firstReadableEnglishSentence(summaryText) || "Tamil Nadu News";
 }
 
 export function localizeStaticNewsItem(item: NewsItem, language: LanguageCode): NewsItem {
@@ -144,23 +170,36 @@ export function mapArticleRow(
   options: { resolveImage?: (row: ArticleDbRow) => string; language?: LanguageCode } = {},
 ): ArticleApiItem {
   const language = options.language || "ta";
-  const headline = cleanNewsTitle(row.headline || row.title);
-  const title = cleanNewsTitle(row.title);
+  const storedTitle = cleanNewsTitle(row.title);
+  const storedHeadline = cleanNewsTitle(row.headline || row.title);
+  const recoveredTitle = recoverTruncatedTitle(storedHeadline, row.summary);
+  const headline = recoveredTitle || storedHeadline;
+  const title = recoveredTitle && isShortTitleTag(storedTitle) ? recoveredTitle : storedTitle;
   const content = buildNewsContent(row.summary || "", row.content || "", headline);
   const summary = buildNewsSummary(row.summary || "", content, headline);
   const category = (row.category || "தமிழ்நாடு உள்ளூர்") as NewsItem["category"];
   const retention = row.retention || "recent";
-  const topicImage = getArticleTopicImage({
-    headline,
-    title,
-    summary,
-    content,
-    category,
-    district: row.district || "",
-    source: row.source,
-    keywords: [row.search_keywords || "", row.tags || ""],
-  });
-  const cachedEnglishHeadline = cleanNewsTitle(row.english_headline || row.english_title || "");
+  // The story's own words pick its illustration, so every article (old or new) gets a matching image.
+  const topicImage = {
+    url: illustrationUrl(resolveNewsIllustrationKey({
+      headline,
+      title,
+      englishHeadline: row.english_headline || row.english_title || "",
+      summary,
+      englishSummary: row.english_summary || "",
+      content,
+      category,
+      keywords: [row.search_keywords || "", row.tags || ""],
+      isBreaking: retention === "breaking",
+    })),
+  };
+  // A cached English headline translated from a truncated tag title ("Salem") is stale once the real headline is recovered.
+  const isStaleEnglishTitle = (value: string | null | undefined) =>
+    Boolean(recoveredTitle) && isShortTitleTag(cleanNewsTitle(value || ""));
+  const cachedEnglishTitle = isStaleEnglishTitle(row.english_title) ? "" : row.english_title || "";
+  const cachedEnglishHeadline = cleanNewsTitle(
+    (isStaleEnglishTitle(row.english_headline) ? "" : row.english_headline) || cachedEnglishTitle,
+  );
   const cachedEnglishSummary = cleanNewsText(row.english_summary || "", { maxLength: 520 });
   const cachedEnglishContent = cleanNewsText(row.english_content || "", { maxLength: 5000 });
   const englishSummary = cachedEnglishSummary && !TAMIL_TEXT_RE.test(cachedEnglishSummary)
@@ -173,7 +212,7 @@ export function mapArticleRow(
   const englishContent = cachedEnglishContent && !TAMIL_TEXT_RE.test(cachedEnglishContent)
     ? cachedEnglishContent
     : englishSummary;
-  const localizedTitle = language === "en" ? readableEnglishHeadline(row.english_title || englishHeadline, englishSummary) : title;
+  const localizedTitle = language === "en" ? readableEnglishHeadline(cachedEnglishTitle || englishHeadline, englishSummary) : title;
   const localizedHeadline = language === "en" ? (englishHeadline || headline) : headline;
   const localizedSummary = language === "en" ? (englishSummary || summary) : summary;
   const localizedContent = language === "en" ? (englishContent || localizedSummary) : content;

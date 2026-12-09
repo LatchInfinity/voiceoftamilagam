@@ -5,7 +5,7 @@ export const dinamani: RSSSourceConfig = {
   id: "dinamani",
   name: "Dinamani",
   nameTa: "தினமணி",
-  feedUrl: "https://www.dinamani.com/rss",
+  feedUrl: "https://www.dinamani.com/stories.rss?section=tamilnadu",
   websiteUrl: "https://www.dinamani.com",
   logoUrl: "https://www.dinamani.com/favicon.ico",
   category: "general",

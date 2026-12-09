@@ -11,6 +11,8 @@ import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import NewsReactions from "@/components/news-reactions";
+import NewsIllustration from "@/components/news-illustration";
+import FeedStatus from "./feed-status";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 
@@ -32,14 +34,16 @@ function toQueueItem(item: NewsItem): QueueItem {
 }
 
 export default function TopStory() {
-  const articles = useNewsStore((s) => s.articles);
+  const allArticles = useNewsStore((s) => s.articles);
+  const category = useNewsStore((s) => s.categoryFilter);
+  const articles = useMemo(() => category ? allArticles.filter((item) => item.category === category) : allArticles, [allArticles, category]);
   const { playNews } = useAppStore();
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
   const { language, t, category: categoryLabel, date } = useLanguage();
 
   const top = useMemo(() => {
     const breaking = articles.filter((n) => n.isBreaking || n.retention === "breaking");
-    return (breaking.length > 0 ? breaking : articles).sort(
+    return (breaking.length > 0 ? breaking : [...articles]).sort(
       (a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
     )[0];
   }, [articles]);
@@ -51,7 +55,7 @@ export default function TopStory() {
     playNews(queued, 0, [queued]);
   };
 
-  if (!top) return null;
+  if (!top) return <FeedStatus />;
 
   const gradient = getCategoryGradient(top.category);
 
@@ -69,8 +73,7 @@ export default function TopStory() {
             className="relative aspect-[16/9] min-h-[280px] overflow-hidden rounded-lg border border-border lg:aspect-auto lg:h-full"
             style={{ background: gradient.background }}
           >
-            <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+            <NewsIllustration item={top} priority className="kl-kenburns" />
             {top.category && (
               <span
                 className="absolute left-3 top-3 inline-flex items-center rounded px-2 py-1 text-[9px] font-black uppercase tracking-[0.12em] text-white shadow-sm"

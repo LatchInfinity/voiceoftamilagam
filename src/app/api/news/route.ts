@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { cleanupStoredArticles, getDbInstance } from "@/lib/db";
-import { errorMessage, errorStack, type ArticleDbRow, localizeStaticNewsItem, mapArticleRow } from "@/lib/api-utils";
+import { readFeedRows, toFeedTimestamp } from "@/lib/feed-reader";
+import { errorMessage, errorStack, type ArticleDbRow, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { balanceSources } from "@/lib/rss/balancer";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsCategory, isDisplayableNewsItem } from "@/lib/news-policy";
-import { newsData } from "@/lib/news";
+import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,12 +34,6 @@ const NO_STORE_HEADERS = {
   "Expires": "0",
 };
 
-function getFallbackArticles(limit: number, language: ReturnType<typeof languageFromRequest>) {
-  return newsData.slice(0, Math.max(1, limit)).map((item, index) =>
-    localizeStaticNewsItem({ ...item, id: item.id || `fallback-${index}` }, language),
-  );
-}
-
 function getFallbackPagination(request: NextRequest) {
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
@@ -55,44 +49,19 @@ function getFallbackPagination(request: NextRequest) {
   };
 }
 
-function cleanupStoredArticlesSafely(db: ReturnType<typeof getDbInstance>, requestUrl: string): void {
-  try {
-    cleanupStoredArticles(db);
-  } catch (err: unknown) {
-    console.warn("[API NEWS CLEANUP WARNING]", {
-      route: "/api/news",
-      url: requestUrl,
-      message: errorMessage(err),
-      stack: errorStack(err),
-    });
-  }
-}
-
-function limitArticlesPerCategory<T extends { category?: string }>(items: T[]): T[] {
-  const counts = new Map<string, number>();
-  return items.filter((item) => {
-    const category = item.category || "unknown";
-    const count = counts.get(category) || 0;
-    if (count >= NEWS_PER_CATEGORY) return false;
-    counts.set(category, count + 1);
-    return true;
-  });
-}
-
 export async function GET(request: NextRequest) {
   try {
-  const db = getDbInstance();
 
   const url = new URL(request.url);
   const language = languageFromRequest(request);
-  const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10));
-  const limit = Math.min(MAX_ARTICLES_HOME, Math.max(1, parseInt(url.searchParams.get("limit") || String(MAX_ARTICLES_HOME), 10)));
+  const page = Math.max(1, parseInt(url.searchParams.get("page") || "1", 10) || 1);
+  const limit = Math.min(MAX_ARTICLES_HOME, Math.max(1, parseInt(url.searchParams.get("limit") || String(MAX_ARTICLES_HOME), 10) || MAX_ARTICLES_HOME));
   const offset = (page - 1) * limit;
   const retention = url.searchParams.get("retention") || "active";
   const category = url.searchParams.get("category") || "";
   const source = url.searchParams.get("source") || "";
   const search = url.searchParams.get("search") || "";
-  const since = url.searchParams.get("since") || "";
+  const since = toFeedTimestamp(url.searchParams.get("since") || "");
   const timeFilter = url.searchParams.get("timeFilter") || "";
   const district = url.searchParams.get("district") || "";
   const sort = url.searchParams.get("sort") || "published_at";
@@ -100,13 +69,10 @@ export async function GET(request: NextRequest) {
   const todayStart = new Date();
   todayStart.setHours(0, 0, 0, 0);
   const todayCutoff = todayStart.toISOString();
-  const maxCategoryArticles = NEWS_PER_CATEGORY * TAMIL_NADU_NEWS_CATEGORIES.length;
-
-  cleanupStoredArticlesSafely(db, request.url);
 
   const allowedCategoryPlaceholders = TAMIL_NADU_NEWS_CATEGORIES.map(() => "?").join(", ");
   let where = `category IN (${allowedCategoryPlaceholders})`;
-  const params: unknown[] = [...TAMIL_NADU_NEWS_CATEGORIES];
+  const params: (string | number)[] = [...TAMIL_NADU_NEWS_CATEGORIES];
 
   where += " AND published_at >= ?";
   params.push(freshCutoff);
@@ -185,29 +151,13 @@ export async function GET(request: NextRequest) {
 
   const orderBy = sort === "trending" ? SORT_OPTIONS.trending : SORT_OPTIONS.published_at;
 
-  const rankedParams: unknown[] = [todayCutoff, ...params, NEWS_PER_CATEGORY];
-  const countRow = db.prepare(`
-    WITH ranked_articles AS (
-      SELECT category,
-             ROW_NUMBER() OVER (
-               PARTITION BY category
-               ORDER BY CASE WHEN published_at >= ? THEN 0 ELSE 1 END, ${orderBy}
-             ) as category_rank
-      FROM articles
-      WHERE ${where}
-    )
-    SELECT COUNT(*) as total
-    FROM ranked_articles
-    WHERE category_rank <= ?
-  `).get(...rankedParams) as { total: number };
-  const total = countRow.total;
-
-  const rows = db.prepare(`
+  const rankedParams: (string | number)[] = [todayCutoff, ...params, NEWS_PER_CATEGORY];
+  const rows = await readFeedRows<ArticleDbRow>(`
     WITH ranked_articles AS (
       SELECT ${ARTICLE_SELECT_FIELDS},
              ROW_NUMBER() OVER (
                PARTITION BY category
-               ORDER BY CASE WHEN published_at >= ? THEN 0 ELSE 1 END, ${orderBy}
+               ORDER BY CASE WHEN published_at >= ? THEN 0 ELSE 1 END, ${orderBy}, id ASC
              ) as category_rank
       FROM articles
       WHERE ${where}
@@ -215,27 +165,14 @@ export async function GET(request: NextRequest) {
     SELECT ${ARTICLE_SELECT_FIELDS}
     FROM ranked_articles
     WHERE category_rank <= ?
-    ORDER BY CASE WHEN published_at >= ? THEN 0 ELSE 1 END, ${orderBy}
-    LIMIT ? OFFSET ?
-  `).all(...rankedParams, todayCutoff, Math.max(limit, maxCategoryArticles), offset) as ArticleDbRow[];
+    ORDER BY CASE WHEN published_at >= ? THEN 0 ELSE 1 END, ${orderBy}, id ASC
+  `, ...rankedParams, todayCutoff);
 
+  await ensureTamilRows(rows, language);
   const mapped = rows.map((row) => mapArticleRow(row, { language })).filter(isDisplayableNewsItem);
   const balanced = balanceSources(mapped, { maxConsecutive: 1, sortByRecency: sort !== "trending" });
-  const articles = limitArticlesPerCategory(balanced).slice(0, limit);
-
-  if (articles.length === 0) {
-    const fallbackArticles = getFallbackArticles(limit, language).filter(isDisplayableNewsItem);
-    return NextResponse.json({
-      articles: fallbackArticles.slice(0, limit),
-      pagination: {
-        page,
-        limit,
-        total: fallbackArticles.length,
-        totalPages: Math.max(1, Math.ceil(fallbackArticles.length / limit)),
-        hasMore: false,
-      },
-    }, { headers: NO_STORE_HEADERS });
-  }
+  const total = balanced.length;
+  const articles = balanced.slice(offset, offset + limit);
 
   return NextResponse.json({
     articles,
@@ -257,6 +194,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       articles: [],
       pagination: getFallbackPagination(request),
-    }, { headers: NO_STORE_HEADERS });
+    }, { status: 503, headers: NO_STORE_HEADERS });
   }
 }

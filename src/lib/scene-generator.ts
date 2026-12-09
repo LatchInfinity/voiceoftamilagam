@@ -91,12 +91,25 @@ export async function getSceneStatus(): Promise<{
   };
 }
 
-export async function generateSceneImage(sceneName: string): Promise<{
+type SceneGenerationResult = {
   success: boolean;
   scene: string;
   url?: string;
   error?: string;
-}> {
+};
+
+// Concurrent requests for the same scene share one paid DALL-E call.
+const inFlightScenes = new Map<string, Promise<SceneGenerationResult>>();
+
+export async function generateSceneImage(sceneName: string): Promise<SceneGenerationResult> {
+  const existing = inFlightScenes.get(sceneName);
+  if (existing) return existing;
+  const task = generateSceneImageOnce(sceneName).finally(() => inFlightScenes.delete(sceneName));
+  inFlightScenes.set(sceneName, task);
+  return task;
+}
+
+async function generateSceneImageOnce(sceneName: string): Promise<SceneGenerationResult> {
   if (!isValidScene(sceneName)) {
     return { success: false, scene: sceneName, error: "Invalid scene name" };
   }

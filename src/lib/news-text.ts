@@ -1,3 +1,5 @@
+import { NARRATION_WORDS_PER_SECOND, NEWS_NARRATION_DURATION_SECONDS } from "@/lib/audio-duration";
+
 export type NewsTextLanguage = "ta" | "en";
 
 export interface NewsTextInput {
@@ -13,9 +15,16 @@ export interface NewsTextInput {
 }
 
 const TAMIL_RE = /[\u0B80-\u0BFF]/;
-const AUDIO_WORD_LIMITS = {
-  min: 120,
-  max: 155,
+/** Whole narration (body + closing line) sized to play for NEWS_NARRATION_DURATION_SECONDS. */
+const AUDIO_WORD_LIMITS: Record<NewsTextLanguage, { min: number; max: number }> = {
+  ta: {
+    max: Math.floor(NARRATION_WORDS_PER_SECOND.ta * NEWS_NARRATION_DURATION_SECONDS),
+    min: Math.floor(NARRATION_WORDS_PER_SECOND.ta * NEWS_NARRATION_DURATION_SECONDS * 0.85),
+  },
+  en: {
+    max: Math.floor(NARRATION_WORDS_PER_SECOND.en * NEWS_NARRATION_DURATION_SECONDS),
+    min: Math.floor(NARRATION_WORDS_PER_SECOND.en * NEWS_NARRATION_DURATION_SECONDS * 0.85),
+  },
 };
 const AUDIO_ENDINGS: Record<NewsTextLanguage, string> = {
   ta: "கீழே உள்ள இணைப்பை கிளிக் செய்யவும்.",
@@ -249,7 +258,11 @@ function countWords(value: string): number {
 }
 
 function ensureSentenceEnd(value: string): string {
-  const text = normalizeWhitespace(value).replace(/[“”"‘’]/g, "");
+  const text = normalizeWhitespace(value)
+    .replace(/[“”"‘’]/g, "")
+    // Tidy trailing punctuation runs such as "கொண்டாட்டம்..," or "update -".
+    .replace(/[\s.,;:–-]+$/u, (tail) => (tail.includes(".") ? "." : ""))
+    .trim();
   if (!text) return "";
   return /[.!?।]$/.test(text) ? text : `${text}.`;
 }
@@ -261,13 +274,70 @@ function normalizeAudioSentenceKey(value: string): string {
     .trim();
 }
 
-function audioSentences(value: string): string[] {
-  const cleaned = removeNarrationPreamble(stripAudioEnding(cleanNewsText(value, { maxLength: 1600 })))
+/** Hashtags, links and handles are never worth reading aloud. */
+function stripNarrationNoise(value: string): string {
+  return value
+    // WordPress feed footer: "… […] The post <title> appeared first on <site>."
+    // The words before "[…]" are a cut-off sentence; the full one follows in the content.
+    .replace(/[^.!?।]*\[(?:…|\.{1,3})\]/g, " ")
+    .replace(/\bThe post\b[\s\S]{0,300}?\bappeared first on\b[^.!?।]*[.!?।]?/gi, " ")
+    .replace(/\bThe post(?:\s*(?:\.{2,}|…)|\s*$)/gi, " ")
+    // YouTube description lines.
+    .replace(/\b(?:please\s+)?(?:like,?\s+share\s+(?:and|&)\s+)?subscribe\b[^.!?।]*/gi, " ")
+    .replace(/\p{Extended_Pictographic}️?/gu, " ")
+    .replace(/(?:https?:\/\/|www\.)\S+/gi, " ")
+    .replace(/(^|\s)[#@][\p{L}\p{M}\p{N}_]+/gu, " ")
+    // Channel name left behind after its hashtags: "… | Jaya Plus".
+    .replace(/\s*\|\s*[A-Za-z][A-Za-z0-9 ]{0,30}?(?=\s*(?:[.!?।]|$))/g, " ");
+}
+
+/**
+ * A "." after a short word is usually an abbreviation, not a sentence end:
+ * Tamil ரூ. / நவ. / டாக்., English Rs. / Dr. / Nov. and initials like M.K.
+ */
+function endsWithAbbreviation(fragment: string): boolean {
+  const last = fragment.trim().split(/\s+/).pop() || "";
+  if (!last.endsWith(".")) return false;
+  // "மு.க." -> "க": judge the final piece of a dotted acronym.
+  const word = last.replace(/\.+$/, "").split(".").pop() || "";
+  if (!word || /^\d+$/.test(word)) return false;
+  if (TAMIL_RE.test(word)) return [...word].length <= 3;
+  return /^(?:[A-Z][a-z]{0,2}|[A-Z](?:\.[A-Z])*|vs|no|nos|govt|dept)$/.test(word);
+}
+
+/**
+ * Video and social feeds prefix Tamil text with an English label ("Fog | எதிரே…").
+ * Drop the label before cleaning, or the SEO-tail cleanup cuts the whole story at that "|".
+ */
+function stripLeadingLabels(value: string): string {
+  return value.replace(/(^|[.!?।]\s+)[A-Za-z][A-Za-z0-9 ]{0,40}?\s*\|\s*(?=[஀-௿])/gu, "$1");
+}
+
+function prepareNarrationText(value: string, maxLength: number): string {
+  return removeNarrationPreamble(stripAudioEnding(stripNarrationNoise(cleanNewsText(stripLeadingLabels(value), { maxLength }))))
     .replace(/[“”"‘’]/g, "")
-    .replace(/\.{3,}/g, ".");
-  return Array.from(cleaned.matchAll(/[^.!?।]+[.!?।]?/g))
-    .map((match) => ensureSentenceEnd(match[0]))
-    .filter((sentence) => sentence.length > 0 && !isLikelyBoilerplateText(sentence));
+    .replace(/\.{2,}|…/g, ".")
+    // Some feeds print the subtitle twice in a row ("X - parents protest X - parents protest").
+    .replace(/(\S.{19,199}?)\s+\1(?=[\s.,!?।]|$)/gu, "$1");
+}
+
+function audioSentences(value: string): string[] {
+  const cleaned = prepareNarrationText(value, 2400);
+  // A sentence ends only where punctuation is followed by a space, so "தி.மு.க.வுக்கு" and "7.18" stay whole.
+  const fragments = cleaned.split(/(?<=[.!?।])\s+/).filter(Boolean);
+  const merged: string[] = [];
+  let pending = "";
+  for (const fragment of fragments) {
+    pending = pending ? `${pending} ${fragment}` : fragment;
+    if (endsWithAbbreviation(pending)) continue;
+    merged.push(pending);
+    pending = "";
+  }
+  if (pending) merged.push(pending);
+
+  return merged
+    .map((sentence) => ensureSentenceEnd(sentence))
+    .filter((sentence) => countWords(sentence) >= 2 && !isLikelyBoilerplateText(sentence));
 }
 
 function trimToWordLimit(value: string, maxWords: number): string {
@@ -275,45 +345,134 @@ function trimToWordLimit(value: string, maxWords: number): string {
   if (words.length <= maxWords) return normalizeWhitespace(value);
 
   const clipped = words.slice(0, maxWords).join(" ");
-  const boundary = Math.max(
-    clipped.lastIndexOf("."),
-    clipped.lastIndexOf("!"),
-    clipped.lastIndexOf("?"),
-    clipped.lastIndexOf("।"),
-  );
+  // Last real sentence end: a "." that closes an initial or abbreviation ("கே.", "Dr.") does not count.
+  let boundary = -1;
+  for (const match of clipped.matchAll(/[.!?।](?=\s|$)/g)) {
+    const index = match.index ?? -1;
+    if (match[0] === "." && endsWithAbbreviation(clipped.slice(0, index + 1))) continue;
+    boundary = index;
+  }
 
   if (boundary > clipped.length * 0.45) {
     return ensureSentenceEnd(clipped.slice(0, boundary + 1));
   }
 
+  // No full sentence fits: end on a clause boundary rather than mid-phrase.
+  const clause = Math.max(clipped.lastIndexOf(","), clipped.lastIndexOf(";"), clipped.lastIndexOf(":"));
+  if (clause > clipped.length * 0.5) {
+    return ensureSentenceEnd(clipped.slice(0, clause));
+  }
+
   return ensureSentenceEnd(clipped.replace(/[.,;:!?।-]+$/u, ""));
 }
 
+function sentenceTokens(sentence: string): Set<string> {
+  return new Set(
+    sentence
+      .toLowerCase()
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .filter((token) => token.length > 1),
+  );
+}
+
+/** Share of the shorter sentence's words that also appear in the longer one. */
+function sentenceOverlap(a: Set<string>, b: Set<string>): number {
+  const [small, large] = a.size <= b.size ? [a, b] : [b, a];
+  if (small.size === 0) return 1;
+  let shared = 0;
+  for (const token of small) if (large.has(token)) shared += 1;
+  return shared / small.size;
+}
+
+/** Schedules, phone lists and tables of dates read badly; use them only to fill spare time. */
+function isNumberHeavy(sentence: string): boolean {
+  const words = splitWords(sentence);
+  const numeric = words.filter((word) => /\d/.test(word)).length;
+  return words.length >= 6 && numeric / words.length > 0.3;
+}
+
+interface AudioCandidate {
+  index: number;
+  text: string;
+  words: number;
+  tokens: Set<string>;
+}
+
+/**
+ * Pick the story's most important sentences for a ~30 second read.
+ *
+ * News is written lead-first, so earlier sentences (headline, then the opening
+ * paragraph) carry the key facts and are preferred. A sentence that does not fit
+ * the remaining time is skipped in favour of later ones that do, near-duplicates
+ * (a truncated summary followed by the same full sentence) are spoken once, and
+ * number-heavy lists are used only to fill leftover time. The chosen sentences are
+ * read in their original order.
+ */
 function selectAudioBody(value: string, language: NewsTextLanguage): string {
   const endingWords = countWords(AUDIO_ENDINGS[language]);
-  const maxBodyWords = Math.max(20, AUDIO_WORD_LIMITS.max - endingWords);
-  const minBodyWords = Math.max(20, AUDIO_WORD_LIMITS.min - endingWords);
-  const sentences = audioSentences(value);
-  const selected: string[] = [];
-  const seen = new Set<string>();
+  const maxBodyWords = Math.max(12, AUDIO_WORD_LIMITS[language].max - endingWords);
+  const minBodyWords = Math.max(10, AUDIO_WORD_LIMITS[language].min - endingWords);
 
-  for (const sentence of sentences) {
-    const key = normalizeAudioSentenceKey(sentence);
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
+  const candidates: AudioCandidate[] = audioSentences(value).map((text, index) => ({
+    index,
+    text,
+    words: countWords(text),
+    tokens: sentenceTokens(text),
+  }));
 
-    const candidate = [...selected, sentence].join(" ");
-    if (countWords(candidate) > maxBodyWords) {
-      if (selected.length === 0) selected.push(trimToWordLimit(sentence, maxBodyWords));
-      break;
+  const selected: AudioCandidate[] = [];
+  const usedWords = () => selected.reduce((total, item) => total + item.words, 0);
+
+  const consider = (candidate: AudioCandidate) => {
+    const duplicateAt = selected.findIndex((item) => sentenceOverlap(item.tokens, candidate.tokens) >= 0.8);
+    if (duplicateAt >= 0) {
+      // Keep the fuller wording of a repeated sentence if it still fits.
+      const existing = selected[duplicateAt];
+      if (candidate.words > existing.words && usedWords() - existing.words + candidate.words <= maxBodyWords) {
+        selected[duplicateAt] = { ...candidate, index: existing.index };
+      }
+      return;
     }
 
-    selected.push(sentence);
-    if (countWords(selected.join(" ")) >= minBodyWords) break;
+    const remaining = maxBodyWords - usedWords();
+    if (candidate.words <= remaining) {
+      selected.push(candidate);
+    } else if (selected.length <= 1 && remaining >= 15) {
+      // The opening sentence (right after the headline) carries the key facts:
+      // shorten an overlong one instead of skipping it.
+      const text = trimToWordLimit(candidate.text, remaining);
+      selected.push({ ...candidate, text, words: countWords(text) });
+    }
+  };
+
+  for (const candidate of candidates) {
+    if (usedWords() >= maxBodyWords - 2) break;
+    if (!isNumberHeavy(candidate.text)) consider(candidate);
+  }
+  for (const candidate of candidates) {
+    if (usedWords() >= minBodyWords) break;
+    if (isNumberHeavy(candidate.text)) consider(candidate);
   }
 
-  const body = selected.join(" ") || removeNarrationPreamble(stripAudioEnding(cleanNewsText(value, { maxLength: 1200 })));
-  return trimToWordLimit(body, maxBodyWords);
+  if (selected.length === 0) {
+    // Headline-only items ("Sivagangai. Sivagangai."): say each distinct phrase once.
+    const seen = new Set<string>();
+    const fallback = prepareNarrationText(value, 1200)
+      .split(/(?<=[.!?।])\s+/)
+      .filter((part) => {
+        const key = normalizeAudioSentenceKey(part);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .join(" ");
+    return fallback ? trimToWordLimit(fallback, maxBodyWords) : "";
+  }
+
+  return selected
+    .sort((a, b) => a.index - b.index)
+    .map((item) => item.text)
+    .join(" ");
 }
 
 export function buildAudioBulletinFromText(value: string | null | undefined, language: NewsTextLanguage): string {
@@ -408,6 +567,17 @@ export function isMostlyTamil(value: string): boolean {
   return TAMIL_RE.test(value);
 }
 
+/**
+ * True when Tamil makes up most of the text, not just a quoted name. Tamil letters are
+ * counted per code point (vowel signs included), so the bar is a third of the Latin count.
+ */
+export function isPredominantlyTamil(value: string): boolean {
+  const tamil = (value.match(/[஀-௿]/g) || []).length;
+  if (tamil === 0) return false;
+  const latin = (value.match(/[A-Za-z]/g) || []).length;
+  return tamil * 3 >= latin;
+}
+
 export function isLikelyBoilerplateText(value: string): boolean {
   const text = cleanNewsText(value, { maxLength: 240, preserveBoilerplateCut: true });
   return text.length < 24 || BOILERPLATE_MARKERS.some((marker) => marker.test(text));
@@ -436,10 +606,22 @@ export function cleanNewsText(
   return truncateAtBoundary(text, options.maxLength ?? 1200);
 }
 
+function isShortTitleTag(part: string): boolean {
+  return part.length <= 25 && part.split(/\s+/).filter(Boolean).length <= 2;
+}
+
 export function cleanNewsTitle(value: string | null | undefined): string {
-  return cleanNewsText(value, { maxLength: 180 })
-    .replace(/\s*\|\s*.*$/g, "")
-    .trim();
+  const text = cleanNewsText(value, { maxLength: 180 });
+  const parts = text.split(/\s*\|\s*/).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return (parts[0] || "").trim();
+
+  // "Headline | Site Name" keeps the headline, but video feeds use
+  // "Place | Headline" (e.g. "Salem | <Tamil headline>"), where the first part
+  // is only a short tag and the real headline follows the pipe.
+  const [first, ...rest] = parts;
+  if (!isShortTitleTag(first)) return first;
+  const best = rest.reduce((longest, part) => (part.length > longest.length ? part : longest), "");
+  return best.length > first.length && !isShortTitleTag(best) ? best : first;
 }
 
 export function buildNewsSummary(summary: string | undefined, content: string | undefined, title = ""): string {
@@ -597,8 +779,21 @@ export function getArticleSpeechText(item: NewsTextInput, language: NewsTextLang
     : buildNewsSummary(item.summary || item.tamilSummary, item.content, item.headline || item.title || "");
   const sourceContent = language === "ta" ? item.content : "";
 
+  // Many summaries open by repeating the headline without punctuation; say it once.
+  const headlineText = normalizeWhitespace(headline).replace(/[.!?।\s]+$/u, "");
+  const withoutHeadline = (text: string | undefined) => {
+    let body = normalizeWhitespace(text || "");
+    while (headlineText && body.startsWith(headlineText)) {
+      body = body.slice(headlineText.length).replace(/^[\s.,:;!?।|–-]+/u, "");
+    }
+    return body;
+  };
+
   return buildAudioBulletinFromText(
-    [headline, sourceText, sourceContent].filter(Boolean).join(". "),
+    [headline, withoutHeadline(sourceText), withoutHeadline(sourceContent)]
+      .filter(Boolean)
+      .map(ensureSentenceEnd)
+      .join(" "),
     language,
   );
 }

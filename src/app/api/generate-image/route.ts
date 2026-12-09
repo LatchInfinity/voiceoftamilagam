@@ -6,11 +6,20 @@ import {
 } from "@/lib/scene-generator";
 import { isValidScene, getAllSceneNames } from "@/lib/scenes";
 import { triggerFullSceneGeneration } from "@/lib/image-queue";
+import { isAdminAuthorized } from "@/lib/route-auth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  // Scene generation spends paid DALL-E credits: admin-only.
+  if (!isAdminAuthorized(request)) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+  // public/ is read-only on Vercel, so a generated (and billed) scene could never be saved.
+  if (process.env.VERCEL) {
+    return NextResponse.json({ error: "Scene generation is not available on this deployment" }, { status: 503 });
+  }
   try {
     const body = await request.json().catch(() => ({}));
     const { scene, all } = body || {};

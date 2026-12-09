@@ -166,7 +166,10 @@ function detectTopic(category: string, text: string): { key: string; label: stri
     }
   }
 
-  const defaults: Record<string, { key: string; label: string; scene: string }> = {
+  return DEFAULT_TOPICS[cat] || DEFAULT_TOPICS.local;
+}
+
+const DEFAULT_TOPICS: Record<string, { key: string; label: string; scene: string }> = {
     politics: { key: "policy-event", label: "policy event", scene: "government building or public policy announcement setup in Tamil Nadu, no politician portraits" },
     weather: { key: "weather-impact", label: "weather impact", scene: "Tamil Nadu weather impact on city roads, clouds, rain or sunlight, no random people" },
     agriculture: { key: "farm-news", label: "farm news", scene: "Tamil Nadu paddy fields and agricultural tools, wide rural editorial photograph" },
@@ -179,8 +182,43 @@ function detectTopic(category: string, text: string): { key: string; label: stri
     sports: { key: "sports-event", label: "sports event", scene: "Tamil Nadu stadium match action and sports equipment, no recognizable athletes" },
     technology: { key: "technology-news", label: "technology news", scene: "Chennai IT park or computer lab with digital infrastructure, no logos or readable text" },
     local: { key: "local-community", label: "local community", scene: "Tamil Nadu district street, market, landmark, or public community activity from wide angle" },
-  };
-  return defaults[cat] || defaults.local;
+};
+
+function buildTopicImagePrompt(
+  topic: { label: string; scene: string },
+  details: { district?: string; context?: string; source?: string } = {},
+): string {
+  return [
+    "Photorealistic Tamil Nadu newspaper editorial photograph, landscape 16:9, highly detailed, realistic lighting, natural colors",
+    `Topic: ${topic.label}`,
+    `Location context: ${details.district || "Tamil Nadu"}`,
+    `Scene: ${topic.scene}`,
+    details.context ? `Article context: ${details.context}` : "Article context: Tamil Nadu public news event",
+    details.source ? `Source considered: ${details.source}, no publisher logo` : "Regional news source context, no publisher logo",
+    "No text in image, no watermark, no logo, no poster design, no readable signage",
+    "Negative prompt: no close-up face, no portrait, no selfie, no celebrity, no politician face, no floating heads, no anime, no cartoon, no illustration, no AI art style, no typography, no recognizable people",
+  ].join(". ");
+}
+
+let knownTopics: Map<string, { label: string; scene: string }> | null = null;
+
+/**
+ * Server-built prompt for a topic key that getArticleTopicImage can emit, or
+ * null for any other key. Lets /api/ai-image generate only known topics and
+ * never trust a client-supplied prompt.
+ */
+export function knownTopicImagePrompt(topicKey: string): string | null {
+  if (!knownTopics) {
+    knownTopics = new Map();
+    for (const [cat, fallback] of Object.entries(DEFAULT_TOPICS)) {
+      for (const rule of TOPIC_RULES) {
+        if (cat === "local" || rule.category === cat) knownTopics.set(`${cat}-${rule.key}`, rule);
+      }
+      knownTopics.set(`${cat}-${fallback.key}`, fallback);
+    }
+  }
+  const topic = knownTopics.get(topicKey);
+  return topic ? buildTopicImagePrompt(topic) : null;
 }
 
 export function getArticleTopicImage(input: ArticleTopicImageInput): { topicKey: string; prompt: string; url: string } {
@@ -200,16 +238,7 @@ export function getArticleTopicImage(input: ArticleTopicImageInput): { topicKey:
   const topic = detectTopic(category, searchText);
   const topicKey = `${cat}-${topic.key}`;
   const context = compactText([headline, summary].filter(Boolean).join(". "), 220);
-  const prompt = [
-    "Photorealistic Tamil Nadu newspaper editorial photograph, landscape 16:9, highly detailed, realistic lighting, natural colors",
-    `Topic: ${topic.label}`,
-    `Location context: ${district || "Tamil Nadu"}`,
-    `Scene: ${topic.scene}`,
-    context ? `Article context: ${context}` : "Article context: Tamil Nadu public news event",
-    source ? `Source considered: ${source}, no publisher logo` : "Regional news source context, no publisher logo",
-    "No text in image, no watermark, no logo, no poster design, no readable signage",
-    "Negative prompt: no close-up face, no portrait, no selfie, no celebrity, no politician face, no floating heads, no anime, no cartoon, no illustration, no AI art style, no typography, no recognizable people",
-  ].join(". ");
+  const prompt = buildTopicImagePrompt(topic, { district, context, source });
 
   return {
     topicKey,

@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getDbInstance } from "@/lib/db";
-import { errorMessage, errorStack, type ArticleDbRow, localizeStaticNewsItem, mapArticleRow } from "@/lib/api-utils";
+import { readFeedRows } from "@/lib/feed-reader";
+import { errorMessage, errorStack, type ArticleDbRow, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import { isDisplayableNewsItem } from "@/lib/news-policy";
-import { newsData } from "@/lib/news";
+import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,16 +28,8 @@ const NO_STORE_HEADERS = {
   "Expires": "0",
 };
 
-function getFallbackTrendingArticles(limit: number, language: ReturnType<typeof languageFromRequest>) {
-  return newsData.filter(isDisplayableNewsItem).slice(0, Math.max(1, limit)).map((item) => ({
-    ...localizeStaticNewsItem(item, language),
-    trending: true,
-  }));
-}
-
 export async function GET(request: NextRequest) {
   try {
-  const db = getDbInstance();
   const url = new URL(request.url);
   const language = languageFromRequest(request);
   const requestedLimit = parseInt(url.searchParams.get("limit") || "10", 10);
@@ -45,21 +37,16 @@ export async function GET(request: NextRequest) {
   const freshCutoff = new Date(Date.now() - NEWS_RETENTION_MS).toISOString();
   const allowedCategoryPlaceholders = TAMIL_NADU_NEWS_CATEGORIES.map(() => "?").join(", ");
 
-  const rows = db.prepare(`
+  const rows = await readFeedRows<ArticleDbRow>(`
     SELECT ${ARTICLE_SELECT_FIELDS}
     FROM articles
     WHERE retention != 'archived' AND category IN (${allowedCategoryPlaceholders}) AND published_at >= ?
     ORDER BY (plays_count + shares_count + saves_count + reactions_count) DESC, published_at DESC
     LIMIT ?
-  `).all(...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, limit) as ArticleDbRow[];
+  `, ...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, limit);
 
+  await ensureTamilRows(rows, language);
   const mapped = rows.map((row) => ({ ...mapArticleRow(row, { language }), trending: true })).filter(isDisplayableNewsItem);
-  if (mapped.length === 0) {
-    return NextResponse.json(
-      { articles: getFallbackTrendingArticles(limit, language) },
-      { headers: NO_STORE_HEADERS },
-    );
-  }
 
   return NextResponse.json(
     { articles: mapped },

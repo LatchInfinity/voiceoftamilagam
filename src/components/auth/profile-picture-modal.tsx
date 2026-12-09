@@ -1,4 +1,5 @@
 "use client";
+import { csrfHeaders } from "@/lib/client-auth";
 import { useState, useRef } from "react";
 import { motion } from "framer-motion";
 import { X, Camera, Trash2, Upload } from "lucide-react";
@@ -15,12 +16,16 @@ export default function ProfilePictureModal({ onClose }: { onClose: () => void }
   const { t } = useLanguage();
   const inputRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
+  // Kept in state because a dropped file never reaches the hidden file input.
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [dragOver, setDragOver] = useState(false);
 
   const handleFile = async (file: File) => {
     setError("");
+    setSelectedFile(null);
+    setPreview(null);
     if (!ACCEPT.includes(file.type)) {
       setError(t("profile.acceptedFormats"));
       return;
@@ -29,19 +34,20 @@ export default function ProfilePictureModal({ onClose }: { onClose: () => void }
       setError(t("profile.fileTooLarge"));
       return;
     }
+    setSelectedFile(file);
     const reader = new FileReader();
     reader.onload = (e) => setPreview(e.target?.result as string);
     reader.readAsDataURL(file);
   };
 
   const handleUpload = async () => {
-    if (!preview || !inputRef.current?.files?.[0]) return;
+    if (!preview || !selectedFile) return;
     setLoading(true);
     setError("");
     const form = new FormData();
-    form.append("file", inputRef.current.files[0]);
+    form.append("file", selectedFile);
     try {
-      const res = await fetch("/api/upload/profile", { method: "POST", body: form });
+      const res = await fetch("/api/upload/profile", { method: "POST", headers: csrfHeaders(), body: form });
       const data = await res.json();
       if (!res.ok) { setError(t("profile.uploadFailed")); setLoading(false); return; }
       updateProfileImage(data.url);
@@ -115,7 +121,7 @@ export default function ProfilePictureModal({ onClose }: { onClose: () => void }
               <button onClick={handleUpload} disabled={loading} className="flex-1 px-3 py-1.5 text-xs font-semibold text-white bg-accent rounded-sm hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer">
                 {loading ? t("profile.uploading") : t("common.save")}
               </button>
-              <button onClick={() => { setPreview(null); if (inputRef.current) inputRef.current.value = ""; }} className="px-3 py-1.5 text-xs text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer">
+              <button onClick={() => { setPreview(null); setSelectedFile(null); if (inputRef.current) inputRef.current.value = ""; }} className="px-3 py-1.5 text-xs text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer">
                 {t("common.cancel")}
               </button>
             </div>

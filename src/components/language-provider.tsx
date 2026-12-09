@@ -54,14 +54,12 @@ function getLanguageFromLocation(): LanguageCode | null {
   }
 }
 
-function syncLocationLanguage(language: LanguageCode): void {
-  if (typeof window === "undefined") return;
+function removeLanguageQuery(): void {
   try {
     const url = new URL(window.location.href);
-    const current = url.searchParams.get("lang");
-    if (current === language) return;
-    url.searchParams.set("lang", language);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    if (!url.searchParams.has("lang")) return;
+    url.searchParams.delete("lang");
+    window.history.replaceState(null, "", url);
   } catch {}
 }
 
@@ -94,7 +92,7 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
   useEffect(() => {
     if (!hydrated) return;
     persistLanguage(language);
-    syncLocationLanguage(language);
+    removeLanguageQuery();
     applyDocumentLanguage(language);
     useAudioStore.getState().setLanguage(language);
     useAudioStore.getState().setVoiceGender("female");
@@ -112,7 +110,6 @@ export default function LanguageProvider({ children }: { children: React.ReactNo
   const setLanguage = useCallback((nextLanguage: LanguageCode) => {
     const normalized = coerceLanguage(nextLanguage);
     persistLanguage(normalized);
-    syncLocationLanguage(normalized);
     applyDocumentLanguage(normalized);
     useAudioStore.getState().setLanguage(normalized);
     useAudioStore.getState().setVoiceGender("female");

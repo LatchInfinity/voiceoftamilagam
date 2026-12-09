@@ -178,6 +178,7 @@ export function normalizeProfileImage(value: unknown): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim();
   if (!trimmed) return "";
+  if (/^\/api\/upload\/profile\/profile-[a-f0-9-]{36}$/.test(trimmed)) return trimmed;
   if (trimmed.startsWith("/uploads/profile/")) return trimmed.slice(0, 260);
   if (/^https:\/\/[^\s]+$/i.test(trimmed)) return trimmed.slice(0, 500);
   return "";

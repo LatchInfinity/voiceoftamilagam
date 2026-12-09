@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
-import { CheckCircle2, Languages, MessageCircle, Phone, User, XCircle } from "lucide-react";
+import { useEffect, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { CheckCircle2, Headphones, ImageIcon, Languages, MessageCircle, Newspaper, Phone, User, XCircle } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
+import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { knownMessageKey } from "@/lib/i18n";
+import { illustrationUrl } from "@/lib/news-illustration";
+import { TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
 import {
   fullNameValidationError,
   isValidOtp,
@@ -72,6 +75,7 @@ function ValidatedField({
 }
 
 export default function LoginForm() {
+  const demo = useUserStore((s) => s.demoCredentials);
   const requestOtp = useUserStore((s) => s.requestOtp);
   const verifyOtp = useUserStore((s) => s.verifyOtp);
   const { language, setLanguage, t } = useLanguage();
@@ -89,7 +93,7 @@ export default function LoginForm() {
   const [remainingResends, setRemainingResends] = useState<number | null>(null);
 
   const normalizedName = normalizeFullName(name);
-  const normalizedMobile = normalizeMobileNumber(mobileNumber);
+  const normalizedMobile = demo?.mobileNumber ?? normalizeMobileNumber(mobileNumber);
   const nameError = mode === "signup" ? fullNameValidationError(normalizedName) : "";
   const mobileError = mobileNumberValidationError(normalizedMobile);
   const formValid = mode === "signup" ? !nameError && !mobileError : !mobileError;
@@ -151,8 +155,10 @@ export default function LoginForm() {
     setOtp("");
     setStep("otp");
     setSubmitted(false);
-    setNotice(result.dummy ? t("auth.dummyOtpNotice") : `${t("auth.codeSent")} ${t("auth.otpExpires")}`);
-    applyOtpMeta(result);
+    if (!result.dummy) {
+      setNotice(t("auth.codeSent"));
+      applyOtpMeta(result);
+    }
   };
 
   const handleVerifyOtp = async (event: FormEvent) => {
@@ -182,8 +188,10 @@ export default function LoginForm() {
       setError(authErrorMessage(t, result.error));
       return;
     }
-    setNotice(result.dummy ? t("auth.dummyOtpNotice") : `${t("auth.codeSent")} ${t("auth.otpExpires")}`);
-    applyOtpMeta(result);
+    if (!result.dummy) {
+      setNotice(t("auth.codeSent"));
+      applyOtpMeta(result);
+    }
   };
 
   const toggleLanguage = () => {
@@ -191,56 +199,79 @@ export default function LoginForm() {
   };
 
   const renderModeTabs = () => (
-    <div className="mb-4 grid grid-cols-2 rounded-sm border border-border bg-surface p-1">
+    <div className="kl-auth-tabs mb-5" role="tablist" data-mode={mode}>
+      <span className="kl-auth-tab-indicator" aria-hidden="true" />
       <button
         type="button"
+        role="tab"
+        aria-selected={mode === "signin"}
         onClick={() => switchMode("signin")}
-        className={`rounded-sm px-3 py-2 text-xs font-semibold transition-colors ${
-          mode === "signin" ? "bg-accent text-white" : "text-foreground-secondary hover:text-foreground"
-        }`}
+        className={mode === "signin" ? "is-active" : ""}
       >
         {t("auth.signIn")}
       </button>
       <button
         type="button"
+        role="tab"
+        aria-selected={mode === "signup"}
         onClick={() => switchMode("signup")}
-        className={`rounded-sm px-3 py-2 text-xs font-semibold transition-colors ${
-          mode === "signup" ? "bg-accent text-white" : "text-foreground-secondary hover:text-foreground"
-        }`}
+        className={mode === "signup" ? "is-active" : ""}
       >
         {t("auth.signUp")}
       </button>
     </div>
   );
 
+  const submitLabel = (label: string) => (
+    <>
+      {loading && (
+        <span className="kl-btn-wave" aria-hidden="true">
+          <span />
+          <span />
+          <span />
+          <span />
+        </span>
+      )}
+      {loading ? t("common.loading") : label}
+    </>
+  );
+
   return (
-    <div className="relative min-h-screen flex items-center justify-center bg-background p-4 py-8">
+    <div className="kl-auth">
       <button
         type="button"
         onClick={toggleLanguage}
-        className="notranslate absolute right-4 top-4 inline-flex items-center gap-1.5 rounded-sm border border-border bg-surface px-3 py-2 text-xs font-semibold text-foreground-secondary transition-colors hover:border-accent/30 hover:text-accent"
+        className="kl-auth-lang notranslate"
         aria-label={language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil")}
         translate="no"
       >
         <Languages size={13} />
-        {language === "ta" ? "English" : "Tamil"}
+        {language === "ta" ? "English" : "தமிழ்"}
       </button>
 
-      <div className="w-full max-w-sm">
-        <div className="text-center mb-8">
-          <div className="w-12 h-12 rounded bg-accent flex items-center justify-center mx-auto mb-3">
-            <span className="text-white text-xl font-black tracking-tight">K</span>
+      <AuthHero />
+
+      <main className="kl-auth-panel">
+      <div className="kl-auth-card">
+        <div className="kl-auth-card-head">
+          <div className="kl-auth-mark" aria-hidden="true">
+            <span />
+            <span />
+            <span />
+            <span />
+            <span />
           </div>
-          <h1 className="text-xl font-bold text-foreground">{t("auth.welcome")}</h1>
-          <p className="text-sm text-foreground-secondary/60 mt-1">
-            {mode === "signup" ? t("auth.signUpPrompt") : t("auth.signInPrompt")}
+          <p className="kl-auth-eyebrow">{t("auth.formEyebrow")}</p>
+          <h1 className="kl-auth-card-title">{mode === "signup" ? t("auth.createYourAccount") : t("auth.welcome")}</h1>
+          <p className="kl-auth-card-sub">
+            {demo ? t("auth.demoSignIn", { code: demo.otp }) : mode === "signup" ? t("auth.signUpPrompt") : t("auth.signInPrompt")}
           </p>
         </div>
 
-        {step === "form" && renderModeTabs()}
+        {step === "form" && !demo && renderModeTabs()}
 
         {step === "form" && (
-          <form onSubmit={handleRequestOtp} className="space-y-4">
+          <form key={`form-${mode}`} onSubmit={handleRequestOtp} className="kl-step space-y-4">
             {mode === "signup" && (
               <ValidatedField
                 label={t("auth.fullName")}
@@ -260,7 +291,8 @@ export default function LoginForm() {
               label={t("profile.mobileNumber")}
               type="tel"
               inputMode="numeric"
-              value={mobileNumber}
+              value={demo?.mobileNumber ?? mobileNumber}
+              readOnly={Boolean(demo)}
               error={mobileError}
               submitted={submitted}
               onChange={(event) => setMobileNumber(event.currentTarget.value.replace(/\D/g, "").slice(0, 10))}
@@ -270,24 +302,20 @@ export default function LoginForm() {
               leftIcon={<Phone size={13} />}
             />
 
-            {notice && <p className="text-xs text-foreground-secondary/70 bg-surface border border-border rounded-sm px-3 py-2">{notice}</p>}
-            {error && <p className="text-xs text-accent bg-accent/5 border border-accent/10 rounded-sm px-3 py-2">{error}</p>}
+            {notice && <p className="kl-auth-notice">{notice}</p>}
+            {error && <p key={error} className="kl-auth-error kl-shake" role="alert">{error}</p>}
 
-            <button
-              type="submit"
-              disabled={loading || !formValid}
-              className="w-full py-2.5 rounded-sm bg-accent text-white text-sm font-semibold hover:bg-accent-soft transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {loading ? t("common.loading") : t("auth.continue")}
+            <button type="submit" disabled={loading || !formValid} className="kl-auth-submit">
+              {submitLabel(t("auth.continue"))}
             </button>
           </form>
         )}
 
         {step === "otp" && (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
-            <div className="flex items-center gap-2 rounded-sm border border-border bg-surface px-3 py-2 text-xs text-foreground-secondary">
+          <form key="otp" onSubmit={handleVerifyOtp} className="kl-step space-y-4">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-foreground-secondary">
               <MessageCircle size={13} />
-              <span className="truncate">WhatsApp OTP: {normalizedMobile}</span>
+              <span className="truncate">{demo ? t("profile.mobileNumber") : "WhatsApp OTP"} · {normalizedMobile}</span>
             </div>
 
             <ValidatedField
@@ -305,33 +333,109 @@ export default function LoginForm() {
               className="text-center text-lg tracking-[0.4em]"
             />
 
-            {notice && <p className="text-xs text-foreground-secondary/70 bg-surface border border-border rounded-sm px-3 py-2">{notice}</p>}
-            {error && <p className="text-xs text-accent bg-accent/5 border border-accent/10 rounded-sm px-3 py-2">{error}</p>}
+            {notice && <p className="kl-auth-notice">{notice}</p>}
+            {error && <p key={error} className="kl-auth-error kl-shake" role="alert">{error}</p>}
 
-            <button
-              type="submit"
-              disabled={loading || !otpValid}
-              className="w-full py-2.5 rounded-sm bg-accent text-white text-sm font-semibold hover:bg-accent-soft transition-colors cursor-pointer disabled:opacity-60"
-            >
-              {loading ? t("common.loading") : mode === "signup" ? t("auth.verifyAndCreate") : t("auth.verifyCode")}
+            <button type="submit" disabled={loading || !otpValid} className="kl-auth-submit">
+              {submitLabel(mode === "signup" ? t("auth.verifyAndCreate") : t("auth.verifyCode"))}
             </button>
 
             <div className="flex items-center justify-between gap-3 text-xs text-foreground-secondary/50">
               <button type="button" onClick={() => { setStep("form"); setOtp(""); setSubmitted(false); clearMessages(); }} className="hover:text-accent">
                 {t("common.back")}
               </button>
-              <button
+              {!demo && <button
                 type="button"
                 onClick={handleResend}
                 disabled={loading || cooldown > 0 || remainingResends === 0}
                 className="font-semibold text-accent hover:underline disabled:opacity-60"
               >
                 {remainingResends === 0 ? t("auth.resendLimitReached") : cooldown > 0 ? t("auth.resendIn", { seconds: cooldown }) : t("auth.resendCode")}
-              </button>
+              </button>}
             </div>
           </form>
         )}
       </div>
+      </main>
     </div>
+  );
+}
+
+const HERO_SLIDES = ["rain", "election", "cricket", "train", "farm"] as const;
+const HERO_FEATURES = [
+  { key: "auth.featureThirtySeconds", Icon: Headphones },
+  { key: "auth.featureBilingual", Icon: Languages },
+  { key: "auth.featureSources", Icon: Newspaper },
+  { key: "auth.featureIllustrated", Icon: ImageIcon },
+] as const;
+
+/** Brand side of the sign-in screen: what Kural is, shown as a playing voice bulletin. */
+function AuthHero() {
+  const { t, category } = useLanguage();
+  const categories = TAMIL_NADU_NEWS_CATEGORIES.map((value) => category(value));
+
+  return (
+    <aside className="kl-auth-hero">
+      <div className="kl-auth-hero-inner">
+        <div className="kl-auth-brand">
+          <span className="kl-auth-logo" lang="ta" aria-hidden="true">கு</span>
+          <span>
+            <strong>KURAL</strong>
+            <em>{t("app.tagline")}</em>
+          </span>
+        </div>
+
+        <p className="kl-auth-eyebrow kl-rise" style={{ "--d": 1 } as CSSProperties}>{t("auth.heroEyebrow")}</p>
+        <h2 className="kl-auth-hero-title kl-rise" style={{ "--d": 2 } as CSSProperties}>{t("auth.heroTitle")}</h2>
+        <p className="kl-auth-hero-sub kl-rise" style={{ "--d": 3 } as CSSProperties}>{t("auth.heroSubtitle")}</p>
+
+        <div className="kl-auth-player kl-rise" style={{ "--d": 4 } as CSSProperties} aria-hidden="true">
+          <div className="kl-auth-player-art kl-slideshow">
+            {HERO_SLIDES.map((key, index) => (
+              <div key={key} className="kl-slide" style={{ "--i": index } as CSSProperties}>
+                <img src={illustrationUrl(key)} alt="" draggable={false} />
+              </div>
+            ))}
+          </div>
+          <div className="kl-auth-player-body">
+            <span className="kl-auth-player-chip">
+              <span className="kl-eq">
+                <span />
+                <span />
+                <span />
+              </span>
+              {t("auth.demoNowPlaying")}
+            </span>
+            <p className="kl-auth-player-headline">{t("auth.demoHeadline")}</p>
+            <div className="kl-auth-player-progress">
+              <span />
+            </div>
+            <div className="kl-auth-player-times">
+              <span>0:00</span>
+              <span>{NEWS_NARRATION_DURATION_LABEL}</span>
+            </div>
+          </div>
+        </div>
+
+        <ul className="kl-auth-features">
+          {HERO_FEATURES.map(({ key, Icon }, index) => (
+            <li key={key} className="kl-rise" style={{ "--d": 5 + index } as CSSProperties}>
+              <span className="kl-auth-feature-icon">
+                <Icon size={15} />
+              </span>
+              {t(key)}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="kl-auth-ticker" aria-hidden="true">
+        <div className="kl-auth-ticker-track">
+          {[...categories, ...categories].map((label, index) => (
+            <span key={`${label}-${index}`}>{label}</span>
+          ))}
+        </div>
+      </div>
+    </aside>
   );
 }

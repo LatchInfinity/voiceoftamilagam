@@ -1,12 +1,11 @@
 "use client";
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Headphones, Heart, Languages, Newspaper, Pause, Play, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
+import { motion, AnimatePresence, animate, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
+import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Heart, Languages, Newspaper, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
 import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
 import { useUserStore } from "@/store/user-store";
 import { getCurrentEdition } from "@/lib/editions";
-import { newsData as staticNewsData } from "@/lib/news";
 import { useNewsStore } from "@/store/news-store";
 import DeskEnvironment, { SunMoon, DeskCalendar } from "@/components/newspaper/desk-items";
 import { useLanguage } from "@/components/language-provider";
@@ -14,6 +13,7 @@ import { getCategoryGradient } from "@/lib/category-gradients";
 import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText } from "@/lib/news-text";
 import type { NewsItem, ReactionType } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
+import NewsIllustration from "@/components/news-illustration";
 
 const CLOSE_DURATION = 520;
 const OPEN_DURATION = 640;
@@ -28,12 +28,6 @@ function resolveNewspaperArticles(liveArticles: NewsItem[]): NewsItem[] {
   for (const item of liveArticles) {
     if (item.retention === "archived") continue;
     if (!seen.has(item.id)) seen.set(item.id, item);
-  }
-  if (seen.size === 0) {
-    for (const item of staticNewsData) {
-      if (item.retention === "archived") continue;
-      if (!seen.has(item.id)) seen.set(item.id, item);
-    }
   }
   return Array.from(seen.values()).sort((a, b) => publishedTimeValue(b) - publishedTimeValue(a));
 }
@@ -58,8 +52,7 @@ const NewspaperThumbnail = memo(function NewspaperThumbnail({
       className="relative w-full overflow-hidden rounded-sm"
       style={{ aspectRatio, background: gradient.background }}
     >
-      <div className="absolute inset-0 kural-thumb-grid" aria-hidden="true" />
-      <div className="absolute inset-0 bg-gradient-to-t from-black/10 via-transparent to-white/10" aria-hidden="true" />
+      <NewsIllustration item={article} />
       <span
         className="absolute right-2 top-2 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-[0.08em] text-white shadow-sm"
         style={{ background: gradient.badge }}
@@ -102,21 +95,11 @@ const reactionColors: Record<ReactionType, string> = {
 const newspaperReactionTypes = ["like", "love"] as const satisfies readonly ReactionType[];
 const mobileNewspaperReactionTypes = newspaperReactionTypes;
 
-const pageTurnVariants = {
-  enter: (dir: number) => ({
-    x: dir > 0 ? 64 : -64,
-    opacity: 0,
-    rotateY: dir > 0 ? -48 : 48,
-    transformOrigin: dir > 0 ? "left center" : "right center",
-  }),
-  center: { x: 0, opacity: 1, rotateY: 0, transformOrigin: "center center" },
-  exit: (dir: number) => ({
-    x: dir > 0 ? -64 : 64,
-    opacity: 0,
-    rotateY: dir > 0 ? 48 : -48,
-    transformOrigin: dir > 0 ? "right center" : "left center",
-  }),
-};
+/** Seconds one leaf takes to travel from one side of the spine to the other. */
+const PAGE_TURN_DURATION = 0.95;
+/** Slow lift off the page, quick swing through the middle, soft landing. */
+const PAGE_TURN_EASE: [number, number, number, number] = [0.42, 0.02, 0.18, 1];
+const SPREAD_PAGE_HEIGHT = "min(82vh, 840px)";
 
 function readingTimeFor(text: string, language: "ta" | "en"): string {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -596,10 +579,10 @@ const PageCard = memo(function PageCard({
                       style={{ borderColor: "#eadfcd", background: "#fffdf8" }}
                     >
                       <div
-                        className="h-full w-[86px] shrink-0 overflow-hidden rounded-sm"
+                        className="relative h-full w-[86px] shrink-0 overflow-hidden rounded-sm"
                         style={{ background: itemGradient.background }}
                       >
-                        <div className="h-full w-full kural-thumb-grid opacity-80" aria-hidden="true" />
+                        <NewsIllustration item={item} />
                       </div>
                       <div className="min-w-0 flex-1">
                         <span className="inline-flex rounded-sm px-1.5 py-0.5 text-[8px] font-black uppercase text-white" style={{ background: itemGradient.badge }}>
@@ -987,8 +970,6 @@ export function MobileNewspaperView() {
         ))}
       </div>
 
-      <MobileNewspaperAudioBar />
-
       <div
         className="pointer-events-none fixed left-1/2 z-[4] flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-1.5 shadow-lg backdrop-blur"
         style={{
@@ -1016,150 +997,343 @@ export function MobileNewspaperView() {
   );
 }
 
-function MobileNewspaperAudioBar() {
-  const track = useAudioStore(s => s.currentTrack);
-  const isPlaying = useAudioStore(s => s.isPlaying);
-  const isLoading = useAudioStore(s => s.isLoading);
-  const isPopupOpen = useAudioStore(s => s.isPopupOpen);
-  const progress = useAudioStore(s => s.progress);
-  const toggle = useAudioStore(s => s.toggle);
-  const { t, category: translateCategory } = useLanguage();
+interface SpreadPageData {
+  article: NewsItem | null;
+  companions: NewsItem[];
+}
 
-  if (!track || isPopupOpen) return null;
+interface SpreadTurn {
+  from: number;
+  to: number;
+  dir: 1 | -1;
+}
 
-  const metaLabel = track.category ? translateCategory(track.category) : track.source || t("common.news");
+function getSpreadPages(newsData: NewsItem[], spreadIndex: number): { left: SpreadPageData; right: SpreadPageData } {
+  const left = newsData[spreadIndex * 2] ?? null;
+  const right = newsData[spreadIndex * 2 + 1] ?? null;
+  const visibleArticleIds = new Set([left?.id, right?.id].filter((id): id is string => Boolean(id)));
+  const relatedArticlesFor = (startIndex: number): NewsItem[] =>
+    [...newsData.slice(startIndex), ...newsData.slice(0, startIndex)]
+      .filter((item) => !visibleArticleIds.has(item.id))
+      .slice(0, 4);
+
+  return {
+    left: { article: left, companions: left ? relatedArticlesFor(spreadIndex * 2 + 2) : [] },
+    right: { article: right, companions: right ? relatedArticlesFor(spreadIndex * 2 + 4) : [] },
+  };
+}
+
+function SpreadPage({ page, activeArticleId, edition, handlePlay, handleReactionFn }: {
+  page: SpreadPageData;
+  activeArticleId: string | null;
+  edition: ReturnType<typeof getCurrentEdition>;
+  handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
+  handleReactionFn: (articleId: string, reaction: ReactionType) => void;
+}) {
+  const { t } = useLanguage();
+
+  if (!page.article) {
+    return (
+      <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-[1px]"
+        style={{ height: SPREAD_PAGE_HEIGHT, background: "#f5f5f0" }}
+      >
+        <PaperTexture />
+        <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— {t("newspaper.endOfEdition")} —</span>
+      </div>
+    );
+  }
+
+  return (
+    <PageCard
+      article={page.article}
+      isActive={activeArticleId === page.article.id}
+      edition={edition}
+      handlePlay={handlePlay}
+      handleReaction={handleReactionFn}
+      companionArticles={page.companions}
+    />
+  );
+}
+
+/**
+ * One sheet of newsprint swinging over the spine. It mounts for a single turn,
+ * drives every transform and shadow from one progress value (0 = flat on the
+ * page it leaves, 1 = flat on the page it lands on) and reports when it lands.
+ */
+function PageTurnLeaf({ dir, front, back, onComplete }: {
+  dir: 1 | -1;
+  front: React.ReactNode;
+  back: React.ReactNode;
+  onComplete: () => void;
+}) {
+  const progress = useMotionValue(0);
+  const onCompleteRef = useRef(onComplete);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  useEffect(() => {
+    let active = true;
+    const controls = animate(progress, 1, { duration: PAGE_TURN_DURATION, ease: PAGE_TURN_EASE });
+    controls.finished.then(
+      () => { if (active) onCompleteRef.current(); },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      controls.stop();
+    };
+  }, [progress]);
+
+  // Forward turns hinge the right page on its left edge and swing it over to
+  // the left (negative rotateY); backward turns mirror that.
+  const rotateY = useTransform(progress, (value) => value * -180 * dir);
+  // The sheet lifts toward the reader in the middle of the swing...
+  const lift = useTransform(progress, [0, 0.5, 1], [0, 64, 0]);
+  // ...and its free edge sags behind the spine like soft newsprint.
+  const sag = useTransform(progress, [0, 0.3, 0.68, 1], [0, 2.6 * dir, 1.1 * dir, 0]);
+  // Lighting: the face turning away from the light darkens, the face turning
+  // toward it brightens, and a glossy sheen rolls across the curve.
+  const frontShade = useTransform(progress, [0, 0.5], [0, 0.6]);
+  const backShade = useTransform(progress, [0.5, 1], [0.6, 0]);
+  const sheen = useTransform(progress, [0, 0.22, 0.45, 0.55, 0.78, 1], [0, 0.4, 0, 0, 0.32, 0]);
+  const dropShadow = useTransform(progress, [0, 0.5, 1], [0, 1, 0]);
+  // Shadow the leaf throws on the page it uncovers (shrinks toward the spine
+  // as the leaf stands up) and on the page it is about to cover (grows).
+  const revealShadowOpacity = useTransform(progress, [0, 0.12, 0.5], [0, 0.7, 0]);
+  const revealShadowScale = useTransform(progress, [0, 0.5], [1, 0.08]);
+  const landShadowOpacity = useTransform(progress, [0.5, 0.9, 1], [0, 0.6, 0]);
+  const landShadowScale = useTransform(progress, [0.5, 1], [0.08, 1]);
+
+  // Screen side of the spine for the sheet's front, its back, and the pages below.
+  const frontSpine = dir > 0 ? "left" : "right";
+  const backSpine = dir > 0 ? "right" : "left";
+  const frontAway = backSpine;
+  const backAway = frontSpine;
+  const revealSide = dir > 0 ? "right" : "left";
+  const landSide = dir > 0 ? "left" : "right";
+
+  const faceStyle: React.CSSProperties = {
+    backfaceVisibility: "hidden",
+    WebkitBackfaceVisibility: "hidden",
+  };
+
+  const renderFace = (content: React.ReactNode, spine: "left" | "right", away: "left" | "right", shade: typeof frontShade) => (
+    <>
+      <motion.div
+        className="absolute inset-0"
+        style={{ opacity: dropShadow, boxShadow: "0 22px 60px rgba(20,12,4,0.38), 0 6px 18px rgba(20,12,4,0.22)" }}
+      />
+      <div className="absolute inset-0 flex">{content}</div>
+      <div
+        className="absolute inset-y-0 w-5"
+        style={{ [spine]: 0, background: `linear-gradient(to ${away}, rgba(0,0,0,0.13), rgba(0,0,0,0.04) 45%, transparent)` }}
+      />
+      <motion.div
+        className="absolute inset-0"
+        style={{ opacity: shade, background: `linear-gradient(to ${away}, rgba(28,18,8,0.22), rgba(28,18,8,0.5) 70%, rgba(28,18,8,0.72))` }}
+      />
+      <motion.div
+        className="absolute inset-0"
+        style={{ opacity: sheen, background: `linear-gradient(to ${away}, transparent 18%, rgba(255,250,240,0.85) 52%, transparent 82%)`, mixBlendMode: "soft-light" }}
+      />
+    </>
+  );
 
   return (
     <div
-      className="kural-mobile-mini-player md:hidden"
-      style={{ bottom: "calc(0.85rem + env(safe-area-inset-bottom))", zIndex: 170 }}
-      onPointerDown={(event) => event.stopPropagation()}
-      onTouchStart={(event) => event.stopPropagation()}
+      className="pointer-events-none absolute inset-0 z-30"
+      aria-hidden="true"
+      inert
+      style={{ perspective: "2400px", perspectiveOrigin: "50% 45%" }}
     >
-      <div className="relative flex items-center gap-2 overflow-hidden rounded-lg border border-black/10 bg-[var(--mobile-ink)] p-2 text-white shadow-2xl shadow-black/20">
-        <span className="absolute inset-x-0 top-0 h-0.5 bg-white/10" aria-hidden="true" />
-        <span className="absolute left-0 top-0 h-0.5 bg-[var(--mobile-red)]" style={{ width: `${progress}%` }} aria-hidden="true" />
-        <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-white/10">
-            <Headphones size={15} />
-          </span>
-          <span className="min-w-0 flex-1">
-            <span className="line-clamp-1 text-[11px] font-black leading-tight">{track.title}</span>
-            <span className="mt-0.5 block text-[8px] font-bold text-white/60">
-              {isLoading ? t("common.loading") : isPlaying ? t("common.playing") : t("common.paused")} · {metaLabel}
-            </span>
-          </span>
+      <motion.div
+        className="absolute inset-y-0 w-1/2"
+        style={{
+          [revealSide]: 0,
+          opacity: revealShadowOpacity,
+          scaleX: revealShadowScale,
+          transformOrigin: `${frontSpine} center`,
+          background: `linear-gradient(to ${revealSide}, rgba(20,12,4,0.55), rgba(20,12,4,0.22) 55%, transparent)`,
+        }}
+      />
+      <motion.div
+        className="absolute inset-y-0 w-1/2"
+        style={{
+          [landSide]: 0,
+          opacity: landShadowOpacity,
+          scaleX: landShadowScale,
+          transformOrigin: `${backSpine} center`,
+          background: `linear-gradient(to ${landSide}, rgba(20,12,4,0.5), rgba(20,12,4,0.2) 55%, transparent)`,
+        }}
+      />
+
+      <motion.div
+        className="absolute inset-y-0 w-1/2"
+        style={{
+          left: dir > 0 ? "50%" : 0,
+          transformOrigin: `${frontSpine} center`,
+          transformStyle: "preserve-3d",
+          rotateY,
+          z: lift,
+          skewY: sag,
+          willChange: "transform",
+        }}
+      >
+        <div className="absolute inset-0" style={faceStyle}>
+          {renderFace(front, frontSpine, frontAway, frontShade)}
         </div>
-        <button
-          type="button"
-          onClick={(event) => {
-            event.stopPropagation();
-            toggle();
-          }}
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-[var(--mobile-ink)]"
-          aria-label={isPlaying ? t("common.pause") : t("common.play")}
-        >
-          {isLoading ? (
-            <span className="h-3.5 w-3.5 rounded-full border-2 border-[var(--mobile-ink)]/20 border-t-[var(--mobile-ink)] animate-spin" />
-          ) : isPlaying ? (
-            <Pause size={15} fill="currentColor" />
-          ) : (
-            <Play size={15} fill="currentColor" />
-          )}
-        </button>
-      </div>
+        <div className="absolute inset-0" style={{ ...faceStyle, transform: "rotateY(180deg)" }}>
+          {renderFace(back, backSpine, backAway, backShade)}
+        </div>
+      </motion.div>
     </div>
   );
 }
 
+/** A dog-eared outer corner: a hint that the page can be turned, and a click target for it. */
+function PageCornerTurn({ side, label, onTurn }: { side: "left" | "right"; label: string; onTurn: () => void }) {
+  // Gradient runs from the outer corner inward.
+  const angle = side === "right" ? 225 : 135;
+  const foldSize = "absolute top-0 block h-3.5 w-3.5 transition-all duration-300 ease-out group-hover:h-10 group-hover:w-10 group-focus-visible:h-10 group-focus-visible:w-10";
+
+  return (
+    <button
+      type="button"
+      onClick={onTurn}
+      aria-label={label}
+      title={label}
+      className="group absolute top-0 z-20 h-10 w-10 cursor-pointer"
+      style={{ [side]: 0 }}
+    >
+      {/* The page underneath, showing where the corner has folded away. */}
+      <span className={foldSize} style={{ [side]: 0, background: `linear-gradient(${angle}deg, #e4dbcc 0 50%, transparent 50%)` }} />
+      {/* The back of the folded corner. */}
+      <span
+        className={foldSize}
+        style={{
+          [side]: 0,
+          background: `linear-gradient(${angle}deg, transparent 50%, #ece3d4 50%, #fffaf1 74%, #d6cab6 100%)`,
+          filter: `drop-shadow(${side === "right" ? -2 : 2}px 3px 3px rgba(40,26,12,0.3))`,
+        }}
+      />
+    </button>
+  );
+}
+
 const NewspaperSpread = memo(function NewspaperSpread({
-  spreadIndex, turnDir, leftArticle, rightArticle,
-  isLeftActive, isRightActive, edition,
+  spreadIndex, activeArticleId, edition,
   handlePlay, handleReactionFn, newsData,
+  canPrev, canNext, onTurn,
 }: {
   spreadIndex: number;
-  turnDir: 1 | -1;
-  leftArticle: NewsItem | undefined;
-  rightArticle: NewsItem | null;
-  isLeftActive: boolean;
-  isRightActive: boolean;
+  activeArticleId: string | null;
   edition: ReturnType<typeof getCurrentEdition>;
   handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
   handleReactionFn: (articleId: string, reaction: ReactionType) => void;
   newsData: NewsItem[];
+  canPrev: boolean;
+  canNext: boolean;
+  onTurn: (dir: 1 | -1) => void;
 }) {
   const { t } = useLanguage();
+  const reduceMotion = useReducedMotion();
+  const [displayedIndex, setDisplayedIndex] = useState(spreadIndex);
+  const [turn, setTurn] = useState<SpreadTurn | null>(null);
 
-  if (!leftArticle) return null;
+  // The spread on the desk follows the requested one, one leaf at a time.
+  // (State adjusted during render, so the turn starts in the same frame.)
+  if (!turn && spreadIndex !== displayedIndex) {
+    if (reduceMotion) {
+      setDisplayedIndex(spreadIndex);
+    } else {
+      setTurn({ from: displayedIndex, to: spreadIndex, dir: spreadIndex > displayedIndex ? 1 : -1 });
+    }
+  }
 
-  const visibleArticleIds = new Set([leftArticle.id, rightArticle?.id].filter((id): id is string => Boolean(id)));
-  const relatedArticlesFor = (startIndex: number): NewsItem[] => {
-    return [...newsData.slice(startIndex), ...newsData.slice(0, startIndex)]
-      .filter((item) => !visibleArticleIds.has(item.id))
-      .slice(0, 4);
-  };
+  const finishTurn = useCallback(() => {
+    if (!turn) return;
+    setDisplayedIndex(turn.to);
+    setTurn(null);
+  }, [turn]);
 
-  const leftCompanionArticles = relatedArticlesFor(spreadIndex * 2 + 2);
-  const rightCompanionArticles = rightArticle ? relatedArticlesFor(spreadIndex * 2 + 4) : [];
+  if (newsData.length === 0) return null;
+
+  const renderPage = (page: SpreadPageData) => (
+    <SpreadPage
+      page={page}
+      activeArticleId={activeArticleId}
+      edition={edition}
+      handlePlay={handlePlay}
+      handleReactionFn={handleReactionFn}
+    />
+  );
+
+  let baseLeft: SpreadPageData;
+  let baseRight: SpreadPageData;
+  let leafFront: SpreadPageData | null = null;
+  let leafBack: SpreadPageData | null = null;
+
+  if (turn) {
+    const from = getSpreadPages(newsData, turn.from);
+    const to = getSpreadPages(newsData, turn.to);
+    if (turn.dir > 0) {
+      // Right page lifts off and lands on the left; the new right page is underneath.
+      baseLeft = from.left;
+      baseRight = to.right;
+      leafFront = from.right;
+      leafBack = to.left;
+    } else {
+      baseLeft = to.left;
+      baseRight = from.right;
+      leafFront = from.left;
+      leafBack = to.right;
+    }
+  } else {
+    const current = getSpreadPages(newsData, displayedIndex);
+    baseLeft = current.left;
+    baseRight = current.right;
+  }
 
   return (
-    <AnimatePresence mode="wait" custom={turnDir}>
-      <motion.div
-        key={spreadIndex}
-        custom={turnDir}
-        variants={pageTurnVariants}
-        initial="enter"
-        animate="center"
-        exit="exit"
-        transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-        className="flex items-start justify-center gap-0"
+    <div className="relative" style={{ width: "88vw", maxWidth: "1500px" }}>
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ boxShadow: "0 22px 56px rgba(0,0,0,0.3), 0 6px 16px rgba(0,0,0,0.16)" }}
+      />
+      <div className="grid grid-cols-2">
+        <div className="flex min-w-0">{renderPage(baseLeft)}</div>
+        <div className="flex min-w-0">{renderPage(baseRight)}</div>
+      </div>
+
+      {/* Center fold where the two pages meet. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 left-1/2 z-10 w-10 -translate-x-1/2"
         style={{
-          width: "88vw",
-          maxWidth: "1500px",
-          perspective: "1200px",
-          transformStyle: "preserve-3d",
-          backfaceVisibility: "hidden",
-          willChange: "transform",
+          background: "linear-gradient(90deg, transparent, rgba(0,0,0,0.04) 30%, rgba(0,0,0,0.13) 50%, rgba(0,0,0,0.04) 70%, transparent)",
         }}
-      >
-        <div className="flex-1 min-w-0 max-w-[50%]">
-          <PageCard
-            article={leftArticle}
-            isActive={isLeftActive}
-            edition={edition}
-            handlePlay={handlePlay}
-            handleReaction={handleReactionFn}
-            companionArticles={leftCompanionArticles}
-          />
-        </div>
+      />
 
-        <div className="shrink-0 relative" style={{ width: "10px", zIndex: 10 }}>
-          <div className="absolute inset-0" style={{
-            background: "linear-gradient(90deg, rgba(0,0,0,0.08), rgba(0,0,0,0.02) 25%, rgba(0,0,0,0.01) 50%, rgba(0,0,0,0.02) 75%, rgba(0,0,0,0.08))",
-          }} />
-        </div>
+      {!turn && canNext && (
+        <PageCornerTurn side="right" label={t("newspaper.nextPage")} onTurn={() => onTurn(1)} />
+      )}
+      {!turn && canPrev && (
+        <PageCornerTurn side="left" label={t("newspaper.previousPage")} onTurn={() => onTurn(-1)} />
+      )}
 
-        <div className="flex-1 min-w-0 max-w-[50%]">
-          {rightArticle ? (
-            <PageCard
-              article={rightArticle}
-              isActive={isRightActive}
-              edition={edition}
-              handlePlay={handlePlay}
-              handleReaction={handleReactionFn}
-              companionArticles={rightCompanionArticles}
-            />
-          ) : (
-            <div className="relative overflow-hidden rounded-[1px] flex items-center justify-center"
-              style={{ flex: 1, height: "min(82vh, 840px)", background: "#f5f5f0" }}
-            >
-              <PaperTexture />
-              <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— {t("newspaper.endOfEdition")} —</span>
-            </div>
-          )}
-        </div>
-      </motion.div>
-    </AnimatePresence>
+      {turn && leafFront && leafBack && (
+        <PageTurnLeaf
+          key={`${turn.from}-${turn.to}`}
+          dir={turn.dir}
+          front={renderPage(leafFront)}
+          back={renderPage(leafBack)}
+          onComplete={finishTurn}
+        />
+      )}
+    </div>
   );
 });
 
@@ -1375,6 +1549,7 @@ export default function NewspaperView() {
   const playNews = useAppStore(s => s.playNews);
   const engineCurrentIndex = useAudioStore(s => s.currentIndex);
   const audioTrack = useAudioStore(s => s.currentTrack);
+  const audioQueueLength = useAudioStore(s => s.queue.length);
   const audioIsPlaying = useAudioStore(s => s.isPlaying);
   const audioIsLoading = useAudioStore(s => s.isLoading);
   const audioError = useAudioStore(s => s.error);
@@ -1398,7 +1573,6 @@ export default function NewspaperView() {
   const [zoomComplete, setZoomComplete] = useState(false);
   const initialMount = useRef(true);
   const [isTurning, setIsTurning] = useState(false);
-  const [turnDir, setTurnDir] = useState<1 | -1>(1);
   const [manualSpreadIndex, setManualSpreadIndex] = useState(0);
 
   const isClosed = newspaperView === "closed";
@@ -1408,16 +1582,19 @@ export default function NewspaperView() {
 
   const newsData = useMemo(() => resolveNewspaperArticles(liveArticles), [liveArticles]);
   const totalSpreads = Math.ceil(newsData.length / 2);
+  // The audio queue is a snapshot, so find the narrated story in the live list by id
+  // rather than by queue position (the list can change while audio plays).
+  const audioArticleId = audioTrack?.articleId || audioTrack?.id || null;
+  const audioArticleIndex = isNewspaperAudioMode && audioArticleId
+    ? newsData.findIndex((item) => item.id === audioArticleId)
+    : -1;
+  const liveAudioIndex = audioArticleIndex >= 0 ? audioArticleIndex : engineCurrentIndex;
   const spreadIndex = isNewspaperAudioMode
-    ? Math.min(Math.floor(engineCurrentIndex / 2), totalSpreads - 1)
+    ? Math.min(Math.floor(liveAudioIndex / 2), totalSpreads - 1)
     : Math.min(manualSpreadIndex, totalSpreads - 1);
 
-  const leftArticle = useMemo(() => newsData[spreadIndex * 2], [newsData, spreadIndex]);
-  const rightArticle = useMemo(() => spreadIndex * 2 + 1 < newsData.length ? newsData[spreadIndex * 2 + 1] : null, [newsData, spreadIndex]);
   const username = currentUser?.username || "anonymous";
-
-  const isLeftActive = isNewspaperAudioMode && engineCurrentIndex === spreadIndex * 2;
-  const isRightActive = isNewspaperAudioMode && rightArticle !== null && engineCurrentIndex === spreadIndex * 2 + 1;
+  const activeArticleId = isNewspaperAudioMode ? newsData[liveAudioIndex]?.id ?? null : null;
 
   const leftArticleNum = spreadIndex * 2 + 1;
   const rightArticleNum = Math.min(spreadIndex * 2 + 2, newsData.length);
@@ -1481,9 +1658,8 @@ export default function NewspaperView() {
   const turnPage = useCallback((dir: 1 | -1) => {
     if (isTurning || newspaperView !== "open") return;
     setIsTurning(true);
-    setTurnDir(dir);
     if (isNewspaperAudioMode) {
-      if (dir === 1 && engineCurrentIndex < newsData.length - 1) nextNews();
+      if (dir === 1 && engineCurrentIndex < audioQueueLength - 1) nextNews();
       else if (dir === -1 && engineCurrentIndex > 0) prevNews();
     } else {
       const next = manualSpreadIndex + dir;
@@ -1491,8 +1667,8 @@ export default function NewspaperView() {
         setManualSpreadIndex(next);
       }
     }
-    setTimeout(() => setIsTurning(false), 600);
-  }, [isTurning, newspaperView, isNewspaperAudioMode, engineCurrentIndex, newsData.length, nextNews, prevNews, manualSpreadIndex, totalSpreads]);
+    setTimeout(() => setIsTurning(false), PAGE_TURN_DURATION * 1000);
+  }, [isTurning, newspaperView, isNewspaperAudioMode, engineCurrentIndex, audioQueueLength, nextNews, prevNews, manualSpreadIndex, totalSpreads]);
 
   const today = date(new Date(), { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
@@ -1535,7 +1711,7 @@ export default function NewspaperView() {
   }, [newspaperView, turnPage, engineState, pauseNews, resumeNews, isNewspaperAudioMode]);
 
   const canPrev = isNewspaperAudioMode ? engineCurrentIndex > 0 : manualSpreadIndex > 0;
-  const canNext = isNewspaperAudioMode ? engineCurrentIndex < newsData.length - 1 : manualSpreadIndex < totalSpreads - 1;
+  const canNext = isNewspaperAudioMode ? engineCurrentIndex < audioQueueLength - 1 : manualSpreadIndex < totalSpreads - 1;
   const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
 
   const toggleNewspaperLanguage = useCallback(() => {
@@ -1756,15 +1932,14 @@ export default function NewspaperView() {
             className="z-20 relative flex flex-col items-center">
             <NewspaperSpread
               spreadIndex={spreadIndex}
-              turnDir={turnDir}
-              leftArticle={leftArticle}
-              rightArticle={rightArticle}
-              isLeftActive={isLeftActive}
-              isRightActive={isRightActive}
+              activeArticleId={activeArticleId}
               edition={edition}
               handlePlay={handlePlay}
               handleReactionFn={handleReactionFn}
               newsData={newsData}
+              canPrev={canPrev && !isTurning}
+              canNext={canNext && !isTurning}
+              onTurn={turnPage}
             />
           </motion.div>
 
