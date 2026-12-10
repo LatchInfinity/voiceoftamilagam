@@ -273,15 +273,35 @@ function headerSafe(value: string): string {
  * says so when the browser has no Tamil voice. Used when no ElevenLabs key is configured, when the
  * reader's hourly narration allowance is used up, and when every ElevenLabs attempt failed.
  */
-function browserSpeechResponse(cacheKey: string, startedAt: number, reason: string): NextResponse {
+function browserSpeechResponse(
+  cacheKey: string,
+  startedAt: number,
+  reason: "no_elevenlabs_key" | "narration_quota" | "elevenlabs_failed",
+  upstream?: { status: number; code: string | null },
+): NextResponse {
   console.log("[AUDIO API RESPONSE]", {
     status: "ready",
     cacheKey,
     provider: "browser",
     reason,
+    upstream,
     elapsedMs: Date.now() - startedAt,
   });
-  return NextResponse.json({ status: "ready", provider: "browser" });
+  // reason (and ElevenLabs' own status/code when it refused) says why no server voice was used, so
+  // a missing key on the host can be told apart from ElevenLabs blocking it. Neither holds a secret.
+  return NextResponse.json({ status: "ready", provider: "browser", reason, ...(upstream ? { upstream } : {}) });
+}
+
+/** ElevenLabs' machine-readable refusal, e.g. "detected_unusual_activity" or "quota_exceeded". */
+function elevenLabsErrorCode(rawMessage: string): string | null {
+  try {
+    const parsed = JSON.parse(rawMessage) as ElevenLabsErrorResponse;
+    return typeof parsed.detail === "object" && typeof parsed.detail?.status === "string"
+      ? parsed.detail.status.slice(0, 60)
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 function logAudioFileExists(cacheKey: string, info: CachedAudioInfo): void {
@@ -548,6 +568,7 @@ export async function POST(request: NextRequest) {
 
     let lastStatus = 500;
     let lastMessage = "Unable to generate audio";
+    let lastCode: string | null = null;
 
     const elevenLabsKeys = getElevenLabsApiKeys();
     // Only paid generations count against the hourly quota; cache hits and the browser fallback are free.
@@ -592,6 +613,7 @@ export async function POST(request: NextRequest) {
           const rawMessage = await response.text().catch(() => response.statusText);
           lastStatus = response.status;
           lastMessage = normalizeElevenLabsError(rawMessage, response.status);
+          lastCode = elevenLabsErrorCode(rawMessage);
           console.log("[TTS FAILURE]", {
             provider: "elevenlabs",
             keyIndex: keyIndex + 1,
@@ -633,8 +655,9 @@ export async function POST(request: NextRequest) {
       attemptedKeys: elevenLabsKeys.length,
       diagnostics: elevenLabsDiagnostics(),
       httpStatus: lastStatus,
+      code: lastCode,
     });
-    return browserSpeechResponse(cacheKey, startedAt, "elevenlabs_failed");
+    return browserSpeechResponse(cacheKey, startedAt, "elevenlabs_failed", { status: lastStatus, code: lastCode });
   } catch (err) {
     console.log("[AUDIO API RESPONSE]", {
       status: "error",
