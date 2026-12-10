@@ -353,6 +353,11 @@ export const useNewsStore = create<NewsState>()(
             const data = await response.json() as { articles: ApiNewsArticle[] };
             if (controller.signal.aborted) return;
             const articles = deduplicateById(data.articles.map(mapDbArticle));
+            // A cold server still filling its feed answers with an empty list: keep what is shown.
+            if (!articles.length && get().articles.length) {
+              set({ loading: false, error: null });
+              return;
+            }
             // The first load of a page visit replaces the persisted list. After that, keep the
             // on-screen order and only refresh stories already shown; new ones wait in
             // pendingNewArticles until the reader accepts them, so lists and audio indexes stay put.

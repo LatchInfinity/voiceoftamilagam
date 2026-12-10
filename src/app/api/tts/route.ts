@@ -536,7 +536,7 @@ export async function POST(request: NextRequest) {
     // Only paid generations count against the hourly quota; cache hits and the browser fallback are free.
     if (elevenLabsKeys.length > 0) {
       try {
-        await consumeMediaQuota(userId, "narration");
+        await consumeMediaQuota(userId, "narration", request);
       } catch (error) {
         return jsonError(error);
       }
@@ -633,9 +633,10 @@ export async function POST(request: NextRequest) {
       error: err instanceof Error ? err.message : String(err),
       elapsedMs: Date.now() - startedAt,
     });
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      { status: 500 },
-    );
+    // Internal details (database, file system) stay in the server log in production.
+    const message = process.env.NODE_ENV === "production"
+      ? "Unable to prepare narration"
+      : err instanceof Error ? err.message : String(err);
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

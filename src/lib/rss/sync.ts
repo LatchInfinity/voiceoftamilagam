@@ -13,7 +13,7 @@ import { backfillStoredArticleText } from "./content-backfill";
 import { isMostlyTamil } from "@/lib/news-text";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { ensurePermanentNews } from "@/lib/permanent-news";
-import { sharedFeedReady } from "@/lib/feed-reader";
+import { sharedFeedProbeErrored, sharedFeedReady } from "@/lib/feed-reader";
 
 /** Pick the editorial illustration that matches this specific story at ingest time. */
 function articleIllustration(article: ParsedArticle, category: string, retention: string): { url: string; prompt: string } {
@@ -773,7 +773,16 @@ async function runSyncPipeline(syncId: string, shared: boolean): Promise<RssSync
 export async function syncAllFeeds(options: SyncAllFeedsOptions = {}): Promise<RssSyncResult> {
   // Without a ready PostgreSQL feed (local servers, or Vercel without DATABASE_URL or the
   // reader_storage migration) the feed is this instance's SQLite file, guarded by its sync_logs lock.
-  if (!(await sharedFeedReady())) return syncLocalFeeds(options, false);
+  if (!(await sharedFeedReady())) {
+    // DATABASE_URL is set but PostgreSQL did not answer (cold start, network): wait for it
+    // instead of filling this instance's temporary SQLite feed, which would then be out of step.
+    if (sharedFeedProbeErrored()) {
+      return skippedSyncResult("skipped", "database_unreachable", {
+        lastSyncStarted: null, lastSyncCompleted: null, articlesAdded: 0, articlesSkipped: 0,
+      });
+    }
+    return syncLocalFeeds(options, false);
+  }
   const prisma = getPrisma();
   const token = generateId();
   const cutoff = new Date(Date.now() - RSS_AUTO_SYNC_MIN_INTERVAL_MS);

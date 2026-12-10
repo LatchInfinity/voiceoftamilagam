@@ -12,7 +12,8 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 // Leaves time for the feed sync that a Vercel request may start after its response (after()).
-export const maxDuration = 120;
+// The background first sync of a cold Vercel instance can take ~90 s or more (same limit as /api/events).
+export const maxDuration = 300;
 
 const SORT_OPTIONS = {
   published_at: "published_at DESC",

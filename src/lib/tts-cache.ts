@@ -1,4 +1,4 @@
-import { getPrisma } from "./prisma";
+import { getPrisma, isPrismaConfigured } from "./prisma";
 import path from "path";
 import { promises as fs } from "fs";
 
@@ -25,6 +25,26 @@ export const TTS_CACHE_ROOT = path.join(/* turbopackIgnore: true */ process.cwd(
 
 export function ttsCacheDir(): string {
   return TTS_CACHE_ROOT;
+}
+
+// Vercel's deployment folder is read-only, so without a usable database the cache lives in /tmp
+// for the life of the instance. Locally it stays in data/tts-cache, as before.
+const VERCEL_FILE_CACHE_DIR = "/tmp/kural-data/tts-cache";
+
+function fileCacheFile(cacheKey: string, ext: "audio" | "json"): string {
+  return process.env.VERCEL ? path.posix.join(VERCEL_FILE_CACHE_DIR, `${cacheKey}.${ext}`) : `data/tts-cache/${cacheKey}.${ext}`;
+}
+
+// The shared Postgres cache (media_assets) is used on Vercel only when DATABASE_URL is set. A
+// failing query (database unreachable, migration not applied) falls back to the file cache
+// instead of failing the narration request.
+function usesDatabaseCache(): boolean {
+  return Boolean(process.env.VERCEL) && isPrismaConfigured();
+}
+
+function warnDatabaseCache(action: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+  console.warn(`[TTS CACHE] Database cache ${action} failed, using the file cache:`, message.replace(/\s+/g, " ").slice(0, 300));
 }
 
 export function isValidTtsCacheKey(cacheKey: string): boolean {
@@ -88,16 +108,21 @@ export function validateAudioUrl(audioUrl: string, request: Request, cacheKey: s
 export async function getCachedAudioInfo(cacheKey: string): Promise<CachedAudioInfo | null> {
   if (!isValidTtsCacheKey(cacheKey)) return null;
 
-  if (process.env.VERCEL) {
-    const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey }, select: { metadata: true, size: true } });
-    if (!asset?.metadata) return null;
-    return { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta };
+  if (usesDatabaseCache()) {
+    try {
+      const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey }, select: { metadata: true, size: true } });
+      if (asset?.metadata) {
+        return { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta };
+      }
+    } catch (err) {
+      warnDatabaseCache("read", err);
+    }
   }
   const { audioPath, metaPath } = cachePaths(cacheKey);
   try {
     const [stat, metaRaw] = await Promise.all([
-      fs.stat(`data/tts-cache/${cacheKey}.audio`),
-      fs.readFile(`data/tts-cache/${cacheKey}.json`, "utf8"),
+      fs.stat(fileCacheFile(cacheKey, "audio")),
+      fs.readFile(fileCacheFile(cacheKey, "json"), "utf8"),
     ]);
     const meta = JSON.parse(metaRaw) as CachedAudioMeta;
     const contentType = normalizeAudioContentType(meta.contentType);
@@ -118,16 +143,21 @@ export async function getCachedAudioInfo(cacheKey: string): Promise<CachedAudioI
 }
 
 export async function readCachedAudio(cacheKey: string): Promise<{ audio: Buffer; info: CachedAudioInfo } | null> {
-  if (process.env.VERCEL && isValidTtsCacheKey(cacheKey)) {
-    const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey } });
-    if (!asset?.metadata) return null;
-    return { audio: Buffer.from(asset.bytes), info: { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta } };
+  if (usesDatabaseCache() && isValidTtsCacheKey(cacheKey)) {
+    try {
+      const asset = await getPrisma().mediaAsset.findUnique({ where: { key: cacheKey } });
+      if (asset?.metadata) {
+        return { audio: Buffer.from(asset.bytes), info: { audioPath: cacheKey, metaPath: cacheKey, size: asset.size, meta: JSON.parse(asset.metadata) as CachedAudioMeta } };
+      }
+    } catch (err) {
+      warnDatabaseCache("read", err);
+    }
   }
   const info = await getCachedAudioInfo(cacheKey);
   if (!info) return null;
 
   try {
-    const audio = await fs.readFile(`data/tts-cache/${cacheKey}.audio`);
+    const audio = await fs.readFile(fileCacheFile(cacheKey, "audio"));
     if (audio.byteLength <= 0) return null;
     return { audio, info };
   } catch {
@@ -151,15 +181,21 @@ export async function saveCachedAudio(cacheKey: string, audio: Buffer, meta: Cac
     ...(newsId ? { newsId } : {}),
   };
 
-  if (process.env.VERCEL) {
-    const data = { bytes: new Uint8Array(audio), contentType, size: audio.length, metadata: JSON.stringify(nextMeta) };
-    await getPrisma().mediaAsset.upsert({ where: { key: cacheKey }, create: { key: cacheKey, ...data }, update: data });
-    return { audioPath: cacheKey, metaPath: cacheKey, size: audio.length, meta: nextMeta };
+  if (usesDatabaseCache()) {
+    try {
+      const data = { bytes: new Uint8Array(audio), contentType, size: audio.length, metadata: JSON.stringify(nextMeta) };
+      await getPrisma().mediaAsset.upsert({ where: { key: cacheKey }, create: { key: cacheKey, ...data }, update: data });
+      return { audioPath: cacheKey, metaPath: cacheKey, size: audio.length, meta: nextMeta };
+    } catch (err) {
+      warnDatabaseCache("write", err);
+    }
   }
-  await fs.mkdir(ttsCacheDir(), { recursive: true });
+  const audioFile = process.env.VERCEL ? fileCacheFile(cacheKey, "audio") : audioPath;
+  const metaFile = process.env.VERCEL ? fileCacheFile(cacheKey, "json") : metaPath;
+  await fs.mkdir(process.env.VERCEL ? VERCEL_FILE_CACHE_DIR : ttsCacheDir(), { recursive: true });
   await Promise.all([
-    fs.writeFile(audioPath, audio),
-    fs.writeFile(metaPath, JSON.stringify(nextMeta, null, 2), "utf8"),
+    fs.writeFile(audioFile, audio),
+    fs.writeFile(metaFile, JSON.stringify(nextMeta, null, 2), "utf8"),
   ]);
 
   const info = await getCachedAudioInfo(cacheKey);
@@ -172,13 +208,16 @@ export async function saveCachedAudio(cacheKey: string, audio: Buffer, meta: Cac
 
 export async function deleteCachedAudio(cacheKey: string): Promise<void> {
   if (!isValidTtsCacheKey(cacheKey)) return;
-  if (process.env.VERCEL) {
-    await getPrisma().mediaAsset.deleteMany({ where: { key: cacheKey } });
-    return;
+  if (usesDatabaseCache()) {
+    try {
+      await getPrisma().mediaAsset.deleteMany({ where: { key: cacheKey } });
+    } catch (err) {
+      warnDatabaseCache("delete", err);
+    }
   }
   const { audioPath, metaPath } = cachePaths(cacheKey);
   await Promise.allSettled([
-    fs.rm(audioPath, { force: true }),
-    fs.rm(metaPath, { force: true }),
+    fs.rm(process.env.VERCEL ? fileCacheFile(cacheKey, "audio") : audioPath, { force: true }),
+    fs.rm(process.env.VERCEL ? fileCacheFile(cacheKey, "json") : metaPath, { force: true }),
   ]);
 }

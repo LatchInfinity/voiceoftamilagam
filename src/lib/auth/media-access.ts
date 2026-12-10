@@ -1,6 +1,6 @@
 import type { NextRequest } from "next/server";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
-import { authenticateRequest, AuthError } from "./session";
+import { authenticateRequest, AuthError, getRequestIp } from "./session";
 import { authenticateDummyRequest, isDummyAuthEnabled } from "./dummy-session";
 import { requireSameOrigin } from "./http";
 import { DEMO_READER_ID } from "./demo";
@@ -10,7 +10,7 @@ type MediaOperation = "upload" | "narration";
 
 export async function authorizeMedia(request: NextRequest, operation: MediaOperation) {
   const userId = await authenticateMedia(request, operation);
-  await consumeMediaQuota(userId, operation);
+  await consumeMediaQuota(userId, operation, request);
   return userId;
 }
 
@@ -23,8 +23,9 @@ export async function authenticateMedia(request: NextRequest, operation: MediaOp
     const user = authenticateDummyRequest(request, options);
     // The public demo account is shared by every visitor, so it cannot write to shared storage
     // (Postgres media_assets, which /api/upload/profile uses with a database or on Vercel).
-    // A local disk-only dev setup keeps its uploads, as before.
-    if (operation === "upload" && (isPrismaConfigured() || process.env.VERCEL)) {
+    // Any production host is denied too (uploads there are not served). Only a local
+    // disk-only dev setup keeps its uploads, as before.
+    if (operation === "upload" && (isPrismaConfigured() || process.env.VERCEL || process.env.NODE_ENV === "production")) {
       throw new AuthError("Demo profile is read-only", 403);
     }
     return user.id;
@@ -37,10 +38,22 @@ export async function authenticateMedia(request: NextRequest, operation: MediaOp
 }
 
 // Uses up one unit of the user's hourly quota; throws AuthError 429 when it is exhausted.
-export async function consumeMediaQuota(userId: string, operation: MediaOperation): Promise<void> {
+export async function consumeMediaQuota(userId: string, operation: MediaOperation, request?: NextRequest): Promise<void> {
   const limit = operation === "upload" ? 12 : 120;
-  // The demo reader never touches Postgres, so its quota stays in memory.
-  if (isDummyAuthEnabled() || !isPrismaConfigured()) {
+  // The demo reader never touches Postgres, so its quota stays in memory. Every visitor shares
+  // the one public demo identity, so each visitor (IP) also gets its own smaller allowance and
+  // one client cannot use up narration for everyone else on the instance.
+  if (isDummyAuthEnabled()) {
+    const perVisitor = operation === "upload" ? 6 : 40;
+    const shared = operation === "upload" ? 60 : 600;
+    const ip = request ? getRequestIp(request) : "unknown";
+    if (!checkRateLimit(`${operation}:${userId}:${ip}`, perVisitor, 3600000)
+      || !checkRateLimit(`${operation}:${userId}`, shared, 3600000)) {
+      throw new AuthError("Hourly limit reached", 429);
+    }
+    return;
+  }
+  if (!isPrismaConfigured()) {
     if (!checkRateLimit(`${operation}:${userId}`, limit, 3600000)) throw new AuthError("Hourly limit reached", 429);
     return;
   }

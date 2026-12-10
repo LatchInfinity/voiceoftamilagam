@@ -10,12 +10,14 @@ export function usesSharedFeed(): boolean {
 }
 
 const SHARED_FEED_RECHECK_MS = 60_000;
+// A probe that failed (slow cold start, connection error) says nothing about the schema: retry soon.
+const SHARED_FEED_ERROR_RECHECK_MS = 5_000;
 const SHARED_FEED_PROBE_TIMEOUT_MS = 5_000;
 // Objects created by the reader_storage migration (the view also needs news.feed_data).
 const SHARED_FEED_READY_SQL = "SELECT (to_regclass('reader_articles') IS NOT NULL"
   + " AND to_regclass('feed_sync_leases') IS NOT NULL AND to_regclass('feed_settings') IS NOT NULL) AS ready";
 
-let sharedFeedState: { ready: boolean; checkedAt: number } | null = null;
+let sharedFeedState: { ready: boolean; checkedAt: number; errored: boolean } | null = null;
 let sharedFeedProbe: Promise<boolean> | null = null;
 
 /**
@@ -28,7 +30,8 @@ let sharedFeedProbe: Promise<boolean> | null = null;
 export async function sharedFeedReady(): Promise<boolean> {
   if (!usesSharedFeed() || !isPrismaConfigured()) return false;
   if (sharedFeedState?.ready) return true;
-  if (sharedFeedState && Date.now() - sharedFeedState.checkedAt < SHARED_FEED_RECHECK_MS) return false;
+  if (sharedFeedState && Date.now() - sharedFeedState.checkedAt
+    < (sharedFeedState.errored ? SHARED_FEED_ERROR_RECHECK_MS : SHARED_FEED_RECHECK_MS)) return false;
   sharedFeedProbe ??= probeSharedFeed().finally(() => { sharedFeedProbe = null; });
   return sharedFeedProbe;
 }
@@ -36,6 +39,7 @@ export async function sharedFeedReady(): Promise<boolean> {
 async function probeSharedFeed(): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let ready = false;
+  let errored = false;
   let reason = "the reader_storage migration is not applied (run `prisma migrate deploy`)";
   try {
     const rows = await Promise.race([
@@ -46,6 +50,7 @@ async function probeSharedFeed(): Promise<boolean> {
     ]);
     ready = rows[0]?.ready === true;
   } catch (err: unknown) {
+    errored = true;
     reason = `PostgreSQL is unavailable: ${errorText(err)}`;
   } finally {
     clearTimeout(timer);
@@ -53,7 +58,7 @@ async function probeSharedFeed(): Promise<boolean> {
   // Log changes only, not every re-check of a store that is still not ready.
   if (ready) console.log("[FEED] Using the PostgreSQL feed");
   else if (!sharedFeedState) console.warn(`[FEED] Using the SQLite feed: ${reason}`);
-  sharedFeedState = { ready, checkedAt: Date.now() };
+  sharedFeedState = { ready, checkedAt: Date.now(), errored };
   return ready;
 }
 
@@ -73,6 +78,15 @@ const UNAVAILABLE_ERROR_MESSAGE = /relation "[^"]*" does not exist|does not exis
  * not be reached, so the SQLite feed should serve the request instead. Prisma wraps raw-query
  * failures (P2010) around the driver error, so nested causes are inspected too.
  */
+/**
+ * True when DATABASE_URL is set on Vercel but the last readiness probe could not reach
+ * PostgreSQL (as opposed to answering that the migration is missing). A sync should wait for
+ * the database then, rather than fill the instance's temporary SQLite feed.
+ */
+export function sharedFeedProbeErrored(): boolean {
+  return usesSharedFeed() && isPrismaConfigured() && Boolean(sharedFeedState && !sharedFeedState.ready && sharedFeedState.errored);
+}
+
 export function isFeedStoreUnavailableError(err: unknown): boolean {
   const queue: unknown[] = [err];
   for (let index = 0; index < queue.length && index < 12; index++) {
