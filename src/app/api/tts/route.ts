@@ -1,5 +1,6 @@
 import { authenticateMedia, consumeMediaQuota } from "@/lib/auth/media-access";
 import { jsonError } from "@/lib/auth/http";
+import { AuthError } from "@/lib/auth/session";
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { buildAudioBulletinFromText } from "@/lib/news-text";
@@ -265,6 +266,22 @@ function readableVoiceName(language: AudioLang, gender: VoiceGender, prefix: str
 function headerSafe(value: string): string {
   const safe = value.replace(/[^\x20-\x7E]/g, "").trim();
   return safe || "Generated voice";
+}
+
+/**
+ * Tells the client to read the story with the browser's own voice (useBrowserNarration), which
+ * says so when the browser has no Tamil voice. Used when no ElevenLabs key is configured, when the
+ * reader's hourly narration allowance is used up, and when every ElevenLabs attempt failed.
+ */
+function browserSpeechResponse(cacheKey: string, startedAt: number, reason: string): NextResponse {
+  console.log("[AUDIO API RESPONSE]", {
+    status: "ready",
+    cacheKey,
+    provider: "browser",
+    reason,
+    elapsedMs: Date.now() - startedAt,
+  });
+  return NextResponse.json({ status: "ready", provider: "browser" });
 }
 
 function logAudioFileExists(cacheKey: string, info: CachedAudioInfo): void {
@@ -538,6 +555,10 @@ export async function POST(request: NextRequest) {
       try {
         await consumeMediaQuota(userId, "narration", request);
       } catch (error) {
+        // Hourly allowance used up: the story is still read, with the browser's voice.
+        if (error instanceof AuthError && error.status === 429) {
+          return browserSpeechResponse(cacheKey, startedAt, "narration_quota");
+        }
         return jsonError(error);
       }
     }
@@ -601,32 +622,19 @@ export async function POST(request: NextRequest) {
     }
 
     if (elevenLabsKeys.length === 0) {
-      console.log("[AUDIO API RESPONSE]", {
-        status: "ready",
-        cacheKey,
-        provider: "browser",
-        elapsedMs: Date.now() - startedAt,
-      });
-      return NextResponse.json({ status: "ready", provider: "browser" });
+      return browserSpeechResponse(cacheKey, startedAt, "no_elevenlabs_key");
     }
 
-    console.log("[AUDIO API RESPONSE]", {
-      status: "error",
+    // Every ElevenLabs attempt failed (credits used up, rate limit, key blocked): log why, and let
+    // the reader hear the story with the browser's voice instead of getting no audio at all.
+    console.error("[TTS FAILURE] ElevenLabs unavailable, using browser speech", {
       cacheKey,
-      provider: "elevenlabs",
       error: lastMessage,
       attemptedKeys: elevenLabsKeys.length,
       diagnostics: elevenLabsDiagnostics(),
       httpStatus: lastStatus,
-      elapsedMs: Date.now() - startedAt,
     });
-    const error = elevenLabsKeys.length > 1
-      ? `All ${elevenLabsKeys.length} ElevenLabs API keys failed. Last error: ${lastMessage}`
-      : lastMessage;
-    return NextResponse.json({
-      error,
-      attemptedKeys: elevenLabsKeys.length,
-    }, { status: lastStatus });
+    return browserSpeechResponse(cacheKey, startedAt, "elevenlabs_failed");
   } catch (err) {
     console.log("[AUDIO API RESPONSE]", {
       status: "error",
