@@ -8,6 +8,10 @@ import { useEffect } from "react";
  *
  * Content is only hidden once this has run (html[data-kl-motion]), so without
  * JavaScript, or with "reduce motion" turned on, every card is simply visible.
+ *
+ * A revealed card is marked with the data-kl-in attribute, not a class: React rewrites the
+ * whole class attribute whenever a card's className changes (e.g. "is-playing" when its story
+ * plays), which would drop a class added here and hide the card for good.
  */
 const REVEAL_SELECTOR = ".kural-news-card, .kural-mobile-lead-card, [data-kl-reveal]";
 const STAGGER_MS = 70;
@@ -26,7 +30,7 @@ export default function MotionEffects() {
           if (!entry.isIntersecting) continue;
           const element = entry.target as HTMLElement;
           element.style.setProperty("--kl-delay", `${Math.min(step, MAX_STAGGER_STEPS) * STAGGER_MS}ms`);
-          element.classList.add("kl-in");
+          element.dataset.klIn = "1";
           observer.unobserve(element);
           step += 1;
         }
@@ -61,7 +65,7 @@ export default function MotionEffects() {
       observer.disconnect();
       mutations.disconnect();
       delete root.dataset.klMotion;
-      document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR).forEach((element) => element.classList.add("kl-in"));
+      document.querySelectorAll<HTMLElement>(REVEAL_SELECTOR).forEach((element) => { element.dataset.klIn = "1"; });
     };
     reduceMotion.addEventListener("change", stop);
 

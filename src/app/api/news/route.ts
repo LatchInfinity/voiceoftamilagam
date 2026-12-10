@@ -4,7 +4,7 @@ import { errorMessage, errorStack, type ArticleDbRow, mapArticleRow } from "@/li
 import { languageFromRequest } from "@/lib/api-language";
 import { balanceSources } from "@/lib/rss/balancer";
 import { MAX_ARTICLES_HOME, NEWS_PER_CATEGORY, NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import { isDisplayableNewsCategory, isDisplayableNewsItem } from "@/lib/news-policy";
+import { isDisplayableInLanguage, isDisplayableNewsCategory } from "@/lib/news-policy";
 import { ensureTamilRows } from "@/lib/tamil-on-read";
 import { requestFeedSyncAfterResponse } from "@/lib/rss/request-sync";
 
@@ -175,7 +175,7 @@ export async function GET(request: NextRequest) {
   `, ...rankedParams, todayCutoff);
 
   await ensureTamilRows(rows, language);
-  const mapped = rows.map((row) => mapArticleRow(row, { language })).filter(isDisplayableNewsItem);
+  const mapped = rows.map((row) => mapArticleRow(row, { language })).filter((item) => isDisplayableInLanguage(item, language));
   const balanced = balanceSources(mapped, { maxConsecutive: 1, sortByRecency: sort !== "trending" });
   const total = balanced.length;
   const articles = balanced.slice(offset, offset + limit);

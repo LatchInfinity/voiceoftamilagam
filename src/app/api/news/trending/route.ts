@@ -3,7 +3,7 @@ import { readFeedRows } from "@/lib/feed-reader";
 import { errorMessage, errorStack, type ArticleDbRow, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import { isDisplayableNewsItem } from "@/lib/news-policy";
+import { isDisplayableInLanguage } from "@/lib/news-policy";
 import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
   `, ...TAMIL_NADU_NEWS_CATEGORIES, freshCutoff, limit);
 
   await ensureTamilRows(rows, language);
-  const mapped = rows.map((row) => ({ ...mapArticleRow(row, { language }), trending: true })).filter(isDisplayableNewsItem);
+  const mapped = rows.map((row) => ({ ...mapArticleRow(row, { language }), trending: true })).filter((item) => isDisplayableInLanguage(item, language));
 
   return NextResponse.json(
     { articles: mapped },

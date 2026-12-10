@@ -159,6 +159,7 @@
     "playerDockedDetail": "Your audio keeps playing in the floating dock.",
     "playbackCouldNotStart": "Audio playback could not start.",
     "playbackFailed": "Audio playback failed. Please try again.",
+    "noTamilVoice": "This browser has no Tamil voice. To listen, open Kural in Microsoft Edge or on an Android phone.",
     "readerRoom": "Reader room",
     "seekAudio": "Seek audio",
     "tapPlay": "Tap play to start audio.",

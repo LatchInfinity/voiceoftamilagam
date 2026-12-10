@@ -5,7 +5,7 @@ import { type ArticleDbRow, errorStack, mapArticleRow } from "@/lib/api-utils";
 import { languageFromRequest } from "@/lib/api-language";
 import { balanceSources } from "@/lib/rss/balancer";
 import { MAX_ARTICLES_HOME, NEWS_RETENTION_MS, TAMIL_NADU_NEWS_CATEGORIES } from "@/lib/news-config";
-import { isDisplayableNewsItem } from "@/lib/news-policy";
+import { isDisplayableInLanguage } from "@/lib/news-policy";
 import { ensureTamilRows } from "@/lib/tamil-on-read";
 
 export const runtime = "nodejs";
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
         category: article.category || "",
         sceneName: article.ai_image_prompt || "",
       }),
-    })).filter(isDisplayableNewsItem), { maxConsecutive: 1 });
+    })).filter((item) => isDisplayableInLanguage(item, language)), { maxConsecutive: 1 });
 
 
     return NextResponse.json({ articles, total: articles.length }, { headers: NO_STORE_HEADERS });

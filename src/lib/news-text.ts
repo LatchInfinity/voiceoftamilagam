@@ -556,10 +556,17 @@ function trimTrailingSourceBlocks(value: string): string {
 }
 
 function removeTamilSeoTail(value: string): string {
-  if (!TAMIL_RE.test(value)) return value;
-  return value
-    .replace(/\s+\|?\s*[A-Za-z][A-Za-z0-9\s'’.,:()/-]{2,}\s*\|.*$/u, "")
+  const firstTamil = value.search(TAMIL_RE);
+  if (firstTamil < 0) return value;
+  // An English run only counts as a tail after the Tamil text starts ("<Tamil> Tamil News | Site").
+  // Searching the whole title cut "Kerala Bus Incident | <Tamil headline>" down to "Kerala".
+  // (No regex lookbehind: this also runs in browsers, and older iOS Safari cannot parse it.)
+  const lead = value.slice(0, firstTamil);
+  return (lead + value.slice(firstTamil)
+    .replace(/\s+\|?\s*[A-Za-z][A-Za-z0-9\s'’.,:()/-]{2,}\s*\|.*$/u, ""))
     .replace(/\s+\|\s*[A-Za-z][A-Za-z0-9\s'’.,:()/-]{2,}$/u, "")
+    // "<Tamil> - Tamil News | Site" leaves a dangling separator once the tail is gone.
+    .replace(/\s+[-–—:]+$/u, "")
     .trim();
 }
 
@@ -619,6 +626,14 @@ export function cleanNewsTitle(value: string | null | undefined): string {
   // "Place | Headline" (e.g. "Salem | <Tamil headline>"), where the first part
   // is only a short tag and the real headline follows the pipe.
   const [first, ...rest] = parts;
+  // "English tag | Tamil headline" (YouTube, Thanthi TV, News18): keep the Tamil headline, even
+  // when the tag is several words long ("Gold Rate Today | <Tamil headline>").
+  if (!TAMIL_RE.test(first)) {
+    const tamilHeadline = rest
+      .filter((part) => TAMIL_RE.test(part))
+      .reduce((longest, part) => (part.length > longest.length ? part : longest), "");
+    if (tamilHeadline) return tamilHeadline;
+  }
   if (!isShortTitleTag(first)) return first;
   const best = rest.reduce((longest, part) => (part.length > longest.length ? part : longest), "");
   return best.length > first.length && !isShortTitleTag(best) ? best : first;

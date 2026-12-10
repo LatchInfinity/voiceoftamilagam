@@ -629,10 +629,10 @@ async function runSyncPipeline(syncId: string, shared: boolean): Promise<RssSync
           content: article.content,
           category: filterResult.category,
         });
-        // English-language sources: readers who chose Tamil get the story in Tamil.
-        const tamil = origin.language === "en"
-          ? await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content })
-          : null;
+        // Any story with an English headline (an English-language source, or an English item in a
+        // Tamil feed such as Google News) is translated, so readers who chose Tamil get it in Tamil.
+        // translateArticleToTamil returns null at once for a Tamil headline or without a key.
+        const tamil = await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content });
         if (isStoredSinceCheck(db, article, publishedDate)) {
           console.log("Duplicate Article (stored by another worker)", article.title);
           articlesDuplicate++;
@@ -963,10 +963,10 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
         content: article.content,
         category: filterResult.category,
       });
-      // English-language sources: readers who chose Tamil get the story in Tamil.
-      const tamil = origin.language === "en"
-        ? await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content })
-        : null;
+      // Any story with an English headline (an English-language source, or an English item in a
+      // Tamil feed such as Google News) is translated, so readers who chose Tamil get it in Tamil.
+      // translateArticleToTamil returns null at once for a Tamil headline or without a key.
+      const tamil = await translateArticleToTamil({ title: article.title, summary: article.summary, content: article.content });
       if (isStoredSinceCheck(db, article, publishedDate)) {
         console.log("Duplicate Article (stored by another worker)", article.title);
         articlesDuplicate++; continue;

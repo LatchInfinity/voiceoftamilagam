@@ -3,6 +3,7 @@ import {
   ENTERTAINMENT_KEYWORDS,
   TAMIL_NADU_NEWS_CATEGORIES,
 } from "@/lib/news-config";
+import { isPredominantlyTamil } from "@/lib/news-text";
 
 interface PolicyArticleInput {
   title?: string | null;
@@ -62,4 +63,20 @@ export function containsEntertainmentContent(input: PolicyArticleInput): boolean
 
 export function isDisplayableNewsItem(input: PolicyArticleInput): boolean {
   return isDisplayableNewsCategory(input.category) && !containsEntertainmentContent(input);
+}
+
+/**
+ * The Tamil view lists only stories that have Tamil text. A story from an English-language
+ * source gets its Tamil text at ingest when machine translation is configured; until it has
+ * one it is shown in the English view only (and so is never narrated in English in Tamil mode).
+ */
+export function hasTamilText(input: PolicyArticleInput): boolean {
+  const headline = input.headline || input.title || "";
+  return isPredominantlyTamil(headline)
+    && isPredominantlyTamil(`${headline} ${input.summary || input.tamilSummary || ""}`);
+}
+
+/** isDisplayableNewsItem, plus Tamil text for the Tamil view. */
+export function isDisplayableInLanguage(input: PolicyArticleInput, language: string | null | undefined): boolean {
+  return isDisplayableNewsItem(input) && ((language || "ta") !== "ta" || hasTamilText(input));
 }

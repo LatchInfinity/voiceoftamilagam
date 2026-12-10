@@ -1103,9 +1103,9 @@ html[data-kl-motion] [data-kl-reveal] {
     translate 650ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--kl-delay, 0ms);
 }
 
-html[data-kl-motion] .kural-news-card:not(.kl-in),
-html[data-kl-motion] .kural-mobile-lead-card:not(.kl-in),
-html[data-kl-motion] [data-kl-reveal]:not(.kl-in) {
+html[data-kl-motion] .kural-news-card:not([data-kl-in]),
+html[data-kl-motion] .kural-mobile-lead-card:not([data-kl-in]),
+html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
   opacity: 0;
   translate: 0 18px;
 }

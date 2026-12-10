@@ -18,6 +18,7 @@ export default function NewspaperMiniPlayer() {
   const track = useAudioStore((s) => s.currentTrack);
   const isPlaying = useAudioStore((s) => s.isPlaying);
   const isLoading = useAudioStore((s) => s.isLoading);
+  const error = useAudioStore((s) => s.error);
   const isPopupOpen = useAudioStore((s) => s.isPopupOpen);
   const currentTime = useAudioStore((s) => s.currentTime);
   const duration = useAudioStore((s) => s.duration);
@@ -69,10 +70,17 @@ export default function NewspaperMiniPlayer() {
         className="min-w-0 flex-1 rounded px-1 text-left"
       >
         <span className="block truncate text-xs font-semibold leading-4">{title}</span>
-        <span className="flex items-baseline gap-2 text-[10px] leading-4 text-white/65">
-          <span className="truncate">{status} · {source}</span>
-          <span className="shrink-0 tabular-nums">{formatTime(currentTime)} / {formatTime(duration)}</span>
-        </span>
+        {error ? (
+          // Why playback stopped (e.g. no Tamil voice in this browser); otherwise it just says "Paused".
+          <span role="alert" title={error} className="line-clamp-2 whitespace-normal text-[10px] leading-4 text-amber-200">
+            {error}
+          </span>
+        ) : (
+          <span className="flex items-baseline gap-2 text-[10px] leading-4 text-white/65">
+            <span className="truncate">{status} · {source}</span>
+            <span className="shrink-0 tabular-nums">{formatTime(currentTime)} / {formatTime(duration)}</span>
+          </span>
+        )}
       </button>
 
       <div className="hidden shrink-0 items-center md:flex">
