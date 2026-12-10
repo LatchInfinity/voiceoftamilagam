@@ -1204,6 +1204,288 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
   to { transform: scale(1.1) translate(-2%, -1.5%); }
 }
 
+/* ---------- Narration being prepared: "Kural studio" card over the mini player ---------- */
+
+.kl-prep-dock {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(100% + 0.5rem);
+  pointer-events: none;
+}
+
+.kl-prep {
+  --kl-prep-bg: #211b16;
+  /* A light tint of the theme accent: amber on the orange theme, pale mint on the teal one. */
+  --kl-prep-glow: color-mix(in oklab, var(--color-accent-soft) 55%, #fff1d2);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 0.14);
+  border-radius: 1.1rem;
+  background:
+    radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--color-accent) 26%, transparent), transparent 60%),
+    var(--kl-prep-bg);
+  padding: 0.7rem 0.8rem 0.75rem;
+  color: white;
+  box-shadow: 0 14px 34px rgba(30, 20, 12, 0.32);
+  /* Waits 1.5 s: a cached story is ready in about 0.5-1.2 s on Vercel (reply, audio check, canplay),
+     so only a real first-time recording (several seconds) shows the card. */
+  animation: kl-prep-in 340ms cubic-bezier(0.2, 0.7, 0.2, 1) 1500ms both;
+}
+
+@keyframes kl-prep-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.kl-prep-head {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+/* "கு" of குரல், sending out voice rings. */
+.kl-prep-medal {
+  position: relative;
+  display: grid;
+  width: 2.4rem;
+  height: 2.4rem;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: radial-gradient(circle at 32% 28%, var(--color-accent-soft), var(--color-accent) 70%);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 0.08), 0 6px 16px color-mix(in oklab, var(--color-accent) 45%, transparent);
+  animation: kl-prep-breathe 1.6s ease-in-out infinite;
+}
+
+.kl-prep-ring {
+  position: absolute;
+  inset: 0;
+  border: 1.5px solid var(--color-accent-soft);
+  border-radius: inherit;
+  opacity: 0;
+  animation: kl-prep-ring 1.8s ease-out infinite;
+}
+
+.kl-prep-ring + .kl-prep-ring {
+  animation-delay: 0.9s;
+}
+
+@keyframes kl-prep-breathe {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes kl-prep-ring {
+  0% { opacity: 0.75; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.85); }
+}
+
+.kl-prep-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.kl-prep-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.kl-prep-studio {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: rgb(255 255 255 / 0.62);
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* The studio's "on air" lamp. */
+.kl-prep-studio i {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: #ef4444;
+  animation: kl-live-pulse 1.4s ease-out infinite;
+}
+
+.kl-prep-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.kl-prep-dots span {
+  width: 0.3rem;
+  height: 0.3rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.2);
+  transition: width 300ms ease, background-color 300ms ease;
+}
+
+.kl-prep-dots span[data-on] {
+  background: var(--color-accent-soft);
+}
+
+.kl-prep-dots span[data-now] {
+  width: 0.9rem;
+}
+
+.kl-prep-step {
+  margin: 0.15rem 0 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: kl-message-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* The story's printed lines; a playhead sweeps them into a waveform. */
+.kl-prep-strip {
+  position: relative;
+  height: 1.55rem;
+  margin-top: 0.6rem;
+}
+
+.kl-prep-lines {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.28rem;
+}
+
+.kl-prep-lines span {
+  display: block;
+  height: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.18);
+}
+
+.kl-prep-lines span:nth-child(1) { width: 96%; }
+.kl-prep-lines span:nth-child(2) { width: 82%; }
+.kl-prep-lines span:nth-child(3) { width: 58%; }
+
+.kl-prep-voice {
+  position: absolute;
+  inset: 0;
+  background: var(--kl-prep-bg);
+  clip-path: inset(0 100% 0 0);
+  animation: kl-voice-sweep 2.4s ease-in-out infinite;
+}
+
+.kl-prep-wave {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 2px;
+  /* The voice grows louder as the steps go on. */
+  transform: scaleY(0.5);
+  transition: transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.kl-prep[data-step="1"] .kl-prep-wave { transform: scaleY(0.75); }
+.kl-prep[data-step="2"] .kl-prep-wave,
+.kl-prep[data-step="3"] .kl-prep-wave { transform: scaleY(1); }
+
+.kl-prep-wave span {
+  flex: 1;
+  height: 50%;
+  height: calc(22% + 74% * sin(var(--b) * 0.61) * sin(var(--b) * 0.61));
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--kl-prep-glow), var(--color-accent-soft));
+  animation: kl-eq 900ms ease-in-out infinite;
+  animation-delay: calc(var(--b) * -73ms);
+}
+
+.kl-prep-playhead {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--kl-prep-glow);
+  box-shadow: 0 0 10px var(--kl-prep-glow);
+  opacity: 0;
+  animation: kl-prep-playhead 2.4s ease-in-out infinite;
+}
+
+@keyframes kl-prep-playhead {
+  0% { left: 0; opacity: 1; }
+  72% { left: calc(100% - 2px); opacity: 1; }
+  82%, 100% { left: calc(100% - 2px); opacity: 0; }
+}
+
+.kl-prep-hint {
+  margin: 0.55rem 0 0;
+  color: rgb(255 255 255 / 0.55);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+/* Eases towards the end but never claims to be done: the card leaves when the audio is ready. */
+.kl-prep-progress {
+  position: absolute;
+  inset-inline: 0.8rem;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+}
+
+.kl-prep-progress span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--color-accent), var(--kl-prep-glow));
+  transform: scaleX(0.04);
+  transform-origin: left;
+  animation: kl-prep-progress 14s cubic-bezier(0.12, 0.75, 0.25, 1) 1500ms forwards;
+}
+
+@keyframes kl-prep-progress {
+  to { transform: scaleX(0.93); }
+}
+
+/* Listen button of the story being prepared. */
+.kl-prep-eq {
+  display: inline-flex;
+  height: 0.8rem;
+  align-items: flex-end;
+  gap: 2px;
+}
+
+.kl-prep-eq span {
+  width: 3px;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: kl-eq 700ms ease-in-out infinite;
+}
+
+.kl-prep-eq span:nth-child(2) { animation-delay: -240ms; }
+.kl-prep-eq span:nth-child(3) { animation-delay: -480ms; }
+
+/* The small Play button of a mobile story card. */
+.kural-mobile-card-play .kl-prep-eq {
+  height: 0.5rem;
+  gap: 1px;
+}
+
+.kural-mobile-card-play .kl-prep-eq span {
+  width: 2px;
+}
+
 /* ---------- Reduced motion: keep everything still and visible ---------- */
 
 @media (prefers-reduced-motion: reduce) {
@@ -1220,8 +1502,18 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
   .kl-art *,
   .kl-art::after,
   .kural-desktop-audio-card.is-playing,
-  .kural-desktop-play-button::after {
+  .kural-desktop-play-button::after,
+  .kl-prep *,
+  .kl-prep-eq span {
     animation: none !important;
+  }
+
+  .kl-prep-voice {
+    clip-path: inset(0 0 0 0);
+  }
+
+  .kl-prep-progress span {
+    transform: scaleX(0.4);
   }
 
   .kl-slide:first-child {

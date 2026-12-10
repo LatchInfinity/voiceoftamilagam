@@ -1,9 +1,10 @@
 "use client";
 
-import { motion, useReducedMotion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Pause, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useAudioStore } from "@/store/audio-store";
 import { useLanguage } from "@/components/language-provider";
+import NarrationPrepCard from "@/components/audio/narration-prep-card";
 
 const secondaryButton = "grid size-8 shrink-0 place-items-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white";
 
@@ -46,6 +47,20 @@ export default function NewspaperMiniPlayer() {
       transition={{ duration: 0.18 }}
       className="kural-mini-player flex items-center gap-1.5 rounded-full border border-white/15 bg-[#211b16]/95 p-1 pr-1.5 text-white shadow-[0_6px_24px_rgba(30,20,12,0.28)] backdrop-blur-md"
     >
+      {/* While the story's narration is prepared; a fresh card (and step sequence) per story. */}
+      <AnimatePresence mode="wait">
+        {isLoading && !error && (
+          <motion.div
+            key={track.id}
+            className="kl-prep-dock"
+            exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+          >
+            <NarrationPrepCard />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <button
         type="button"
         onClick={toggle}

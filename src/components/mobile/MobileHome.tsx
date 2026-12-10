@@ -35,6 +35,7 @@ import { useNewsStore } from "@/store/news-store";
 import { useUserStore } from "@/store/user-store";
 import { MobileNewspaperView } from "@/components/newspaper/newspaper-intro";
 import NewsReactions from "@/components/news-reactions";
+import { PrepEqualizer } from "@/components/audio/narration-prep-card";
 import ChangePasswordModal from "@/components/auth/change-password-modal";
 import { useLanguage } from "@/components/language-provider";
 import FeedStatus from "@/components/home/feed-status";
@@ -730,6 +731,8 @@ function MobileLeadStory({
 }) {
   const { language, t, relativeTime } = useLanguage();
   const queueLabel = t("mobile.queue");
+  // This story's narration is being prepared (first listen).
+  const isPreparing = useAudioStore((s) => s.isLoading && s.currentTrack?.articleId === item.id);
   return (
     <article className="kural-mobile-lead-card">
       <MobileGradientArt item={item} className="h-[132px]" badgeSize="large">
@@ -765,9 +768,15 @@ function MobileLeadStory({
         </div>
         <NewsReactions articleId={item.id} compact className="mt-2.5" />
         <div className="mt-3 flex items-center gap-2">
-          <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-listen-button">
-            <Play size={11} fill="currentColor" />
-            {t("common.listenNow")}
+          <button
+            type="button"
+            onClick={() => onPlay(item, queue, index)}
+            disabled={isPreparing}
+            aria-busy={isPreparing}
+            className="kural-mobile-listen-button disabled:cursor-progress"
+          >
+            {isPreparing ? <PrepEqualizer /> : <Play size={11} fill="currentColor" />}
+            {isPreparing ? t("audio.preparingShort") : t("common.listenNow")}
           </button>
           <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-secondary-button">
             <Plus size={12} />
@@ -926,7 +935,7 @@ function MobileOrbitCard({
   const activeReaction = getUserReaction(item.id, username);
   const isCurrent = currentTrack?.articleId === item.id;
   const playLabel = isCurrent && isLoading
-    ? t("common.loading")
+    ? t("audio.preparingShort")
     : isCurrent
       ? t("common.nowPlaying")
       : t("common.play");
@@ -954,7 +963,7 @@ function MobileOrbitCard({
             <span className="grid h-2.5 w-2.5 place-items-center">
               <span className={`h-2 w-1 rounded-full bg-[var(--mobile-red)] ${isPlaying || isLoading ? "animate-pulse" : ""}`} />
             </span>
-            {t("common.nowPlaying")}
+            {isLoading ? t("common.preparingAudio") : t("common.nowPlaying")}
           </p>
         ) : null}
         <p className="truncate text-[7px] font-black uppercase tracking-[0.11em] text-[var(--mobile-red)]">
@@ -965,7 +974,7 @@ function MobileOrbitCard({
         </h3>
         <div className="mt-auto flex items-center justify-between gap-1 pt-2">
           <button type="button" onClick={() => onPlay(item, queue, index)} className="kural-mobile-card-play">
-            {isCurrent ? <Radio size={8} fill="currentColor" /> : <Play size={8} fill="currentColor" />}
+            {isCurrent && isLoading ? <PrepEqualizer /> : isCurrent ? <Radio size={8} fill="currentColor" /> : <Play size={8} fill="currentColor" />}
             {playLabel}
           </button>
           <div className="relative flex items-center gap-1">

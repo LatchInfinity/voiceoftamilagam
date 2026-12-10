@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useRef } from "react";
 import { AudioLines, ChevronLeft, ChevronRight, Play } from "lucide-react";
 import NewsCardActionsMenu from "@/components/news-card-actions-menu";
+import { PrepEqualizer } from "@/components/audio/narration-prep-card";
 import { useNewsStore } from "@/store/news-store";
 import { useAppStore } from "@/store/app-store";
 import { useAudioStore } from "@/store/audio-store";
@@ -59,6 +60,7 @@ function CategoryStrip({
   const audioArticleId = useAudioStore((s) => s.articleId);
   const audioCurrentTrack = useAudioStore((s) => s.currentTrack);
   const audioIsPlaying = useAudioStore((s) => s.isPlaying);
+  const audioIsLoading = useAudioStore((s) => s.isLoading);
   const toggleAudio = useAudioStore((s) => s.toggle);
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
   const { language, t, category: translateCategory } = useLanguage();
@@ -116,11 +118,17 @@ function CategoryStrip({
       >
         {articles.map((item) => {
           const isCurrentArticle = audioArticleId === item.id && Boolean(audioCurrentTrack);
+          // Its narration is still being prepared (first listen): nothing is playing yet.
+          const isPreparing = isCurrentArticle && audioIsLoading;
           const categoryLabel = translateCategory(item.category) || getCategoryDisplayText(item.category, language);
-          const statusLabel = isCurrentArticle
-            ? (audioIsPlaying ? t("common.nowPlaying") : t("common.paused"))
-            : t("audio.audioNews");
-          const playLabel = isCurrentArticle && audioIsPlaying ? t("common.nowPlaying") : t("common.listen");
+          const statusLabel = isPreparing
+            ? t("common.preparingAudio")
+            : isCurrentArticle
+              ? (audioIsPlaying ? t("common.nowPlaying") : t("common.paused"))
+              : t("audio.audioNews");
+          const playLabel = isPreparing
+            ? t("audio.preparingShort")
+            : isCurrentArticle && audioIsPlaying ? t("common.nowPlaying") : t("common.listen");
           const playAriaLabel = isCurrentArticle && audioIsPlaying ? t("common.pause") : t("common.listen");
 
           return (
@@ -158,7 +166,7 @@ function CategoryStrip({
                     aria-label={playAriaLabel}
                     title={playAriaLabel}
                   >
-                    {isCurrentArticle && audioIsPlaying ? <AudioLines size={16} /> : <Play size={15} fill="currentColor" />}
+                    {isPreparing ? <PrepEqualizer /> : isCurrentArticle && audioIsPlaying ? <AudioLines size={16} /> : <Play size={15} fill="currentColor" />}
                     {playLabel}
                   </button>
 

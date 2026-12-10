@@ -12,6 +12,7 @@ import { useLanguage } from "@/components/language-provider";
 import { getCategoryGradient } from "@/lib/category-gradients";
 import NewsReactions from "@/components/news-reactions";
 import NewsIllustration from "@/components/news-illustration";
+import { PrepEqualizer } from "@/components/audio/narration-prep-card";
 import FeedStatus from "./feed-status";
 import type { NewsItem } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
@@ -39,6 +40,8 @@ export default function TopStory() {
   const articles = useMemo(() => category ? allArticles.filter((item) => item.category === category) : allArticles, [allArticles, category]);
   const { playNews } = useAppStore();
   const setAudioLanguage = useAudioStore((s) => s.setLanguage);
+  const audioArticleId = useAudioStore((s) => s.articleId);
+  const audioIsLoading = useAudioStore((s) => s.isLoading);
   const { language, t, category: categoryLabel, date } = useLanguage();
 
   const top = useMemo(() => {
@@ -58,6 +61,7 @@ export default function TopStory() {
   if (!top) return <FeedStatus />;
 
   const gradient = getCategoryGradient(top.category);
+  const isPreparing = audioIsLoading && audioArticleId === top.id;
 
   return (
     <section className="border-b border-border">
@@ -113,10 +117,12 @@ export default function TopStory() {
             <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-border">
               <button
                 onClick={handleListen}
-                className="inline-flex items-center gap-2 rounded-sm bg-red-600 px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-white hover:bg-red-700 transition-colors"
+                disabled={isPreparing}
+                aria-busy={isPreparing}
+                className="inline-flex items-center gap-2 rounded-sm bg-red-600 px-5 py-2.5 text-xs font-black uppercase tracking-[0.12em] text-white hover:bg-red-700 transition-colors disabled:cursor-progress disabled:hover:bg-red-600"
               >
-                <Play size={14} fill="currentColor" />
-                {t("common.listenNow")}
+                {isPreparing ? <PrepEqualizer /> : <Play size={14} fill="currentColor" />}
+                {isPreparing ? t("audio.preparingShort") : t("common.listenNow")}
               </button>
               {top.sourceUrl && (
                 <a
