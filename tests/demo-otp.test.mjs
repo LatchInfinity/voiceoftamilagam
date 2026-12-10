@@ -2,10 +2,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
-import next from "next";
 
-// Run after npm run build. Exercise the production handlers without an SMS provider or database.
-test("hosted demo OTP", async (t) => {
+async function startLocalBuild(t) {
   Object.assign(process.env, {
     NODE_ENV: "production",
     VERCEL: "1",
@@ -16,6 +14,7 @@ test("hosted demo OTP", async (t) => {
     DATABASE_URL: "postgresql://test@127.0.0.1:1/unavailable",
     NEXT_TELEMETRY_DISABLED: "1",
   });
+  const { default: next } = await import("next");
   const app = next({ dev: false, hostname: "127.0.0.1" });
   await app.prepare();
   const server = createServer(app.getRequestHandler());
@@ -26,7 +25,12 @@ test("hosted demo OTP", async (t) => {
     await app.close();
   });
 
-  const origin = `http://127.0.0.1:${server.address().port}`;
+  return `http://127.0.0.1:${server.address().port}`;
+}
+
+test("hosted demo OTP", async (t) => {
+  const deployment = process.env.KURAL_DEMO_TEST_ORIGIN;
+  const origin = deployment ? new URL(deployment).origin : await startLocalBuild(t);
   const auth = `${origin}/api/auth`;
   const post = (route, body) => fetch(`${auth}/${route}`, {
     method: "POST",
@@ -34,6 +38,7 @@ test("hosted demo OTP", async (t) => {
     body: JSON.stringify(body),
   });
   const session = await fetch(`${auth}/session`);
+  assert.equal(session.status, 401, `Expected a signed-out session at ${origin}`);
   const { demoCredentials, user } = await session.json();
   assert.equal(user, null);
   assert.deepEqual(demoCredentials, { mobileNumber: "9000000000", otp: "123456" });
@@ -48,8 +53,9 @@ test("hosted demo OTP", async (t) => {
       assert.equal((await request.json()).dummy, true);
 
       const verified = await post("verify-otp", { ...fields, intent, otp });
-      assert.equal(verified.status, 200);
-      const { user: reader } = await verified.json();
+      assert.equal(verified.status, 200, `Demo ${intent} verification returned ${verified.status} on ${origin}`);
+      const { dummy, user: reader } = await verified.json();
+      assert.equal(dummy, true);
       assert.equal(reader.email, "reader@demo.invalid");
       assert.equal(reader.role, "user");
       const cookies = verified.headers.getSetCookie().map((value) => value.split(";")[0]);
@@ -59,7 +65,8 @@ test("hosted demo OTP", async (t) => {
     });
   }
 
-  await t.test("rejects other numbers, password resets and incorrect codes", async () => {
+  // Only the isolated build receives requests for other numbers or password resets.
+  await t.test("rejects other numbers, password resets and incorrect codes", { skip: Boolean(deployment) }, async () => {
     for (const fields of [{ mobileNumber: "9000000001" }, { mobileNumber, purpose: "PASSWORD_RESET" }]) {
       assert.equal((await post("request-otp", fields)).status, 400);
       const denied = await post("verify-otp", { ...fields, otp });

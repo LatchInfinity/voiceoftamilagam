@@ -25,6 +25,8 @@ npm run dev
 
 Open `http://localhost:3000`. The local development server opens in demo mode. Choose **Continue** with the prefilled mobile number **9000000000**, then enter the demo code **123456**. The demo signs in a sample reader without sending a WhatsApp message.
 
+Vercel builds `voiceoftamilagam.vercel.app` from the `main` branch of `Dinesh-latch/voice_of_tamilagam`. To check demo sign-in and session restoration on that deployment, set `KURAL_DEMO_TEST_ORIGIN` to `https://voiceoftamilagam.vercel.app` and run `node --test tests/demo-otp.test.mjs`. [Production repository](https://github.com/Dinesh-latch/voice_of_tamilagam)
+
 ## Environment variables
 
 For production, configure `DATABASE_URL`, an `AUTH_SECRET` of at least 32 characters, and `CRON_SECRET`. Apply the included PostgreSQL migrations with `npm run db:migrate` before starting the new version. The reader-storage migration signs out existing mobile accounts so readers can verify their number again.
