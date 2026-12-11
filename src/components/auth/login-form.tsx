@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
-import { CheckCircle2, Headphones, ImageIcon, Languages, MessageCircle, Newspaper, Phone, User, XCircle } from "lucide-react";
+import { CheckCircle2, Eye, EyeOff, Headphones, ImageIcon, Languages, Lock, MessageCircle, Newspaper, Phone, User, XCircle } from "lucide-react";
 import { useLanguage } from "@/components/language-provider";
 import { NEWS_NARRATION_DURATION_LABEL } from "@/lib/audio-duration";
 import { knownMessageKey } from "@/lib/i18n";
@@ -13,11 +13,17 @@ import {
   mobileNumberValidationError,
   normalizeFullName,
   normalizeMobileNumber,
+  passwordValidationError,
 } from "@/lib/auth/validation";
 import { useUserStore } from "@/store/user-store";
 import type { DemoCredentials } from "@/lib/auth/demo";
 
-type AuthMode = "signin" | "signup";
+/**
+ * signin: mobile number and password. signup: name, mobile number and a new password, then the
+ * WhatsApp code that verifies the number and creates the account. reset (Forgot password): the
+ * mobile number, then the WhatsApp code with a new password, which also signs the reader in.
+ */
+type AuthMode = "signin" | "signup" | "reset";
 type AuthStep = "form" | "otp";
 type Translate = (key: string, params?: Record<string, string | number>) => string;
 
@@ -32,6 +38,8 @@ function ValidatedField({
   error,
   submitted,
   leftIcon,
+  trailing,
+  hint,
   className = "",
   ...inputProps
 }: Omit<InputHTMLAttributes<HTMLInputElement>, "value"> & {
@@ -40,10 +48,15 @@ function ValidatedField({
   error: string;
   submitted: boolean;
   leftIcon?: ReactNode;
+  /** A control inside the field's right edge, such as show/hide password. */
+  trailing?: ReactNode;
+  /** Help shown under the field while it has no error. */
+  hint?: string;
 }) {
   const showStatus = Boolean(value) || submitted;
   const valid = showStatus && !error;
   const invalid = showStatus && Boolean(error);
+  const statusPosition = trailing ? "right-10" : "right-3";
 
   return (
     <div>
@@ -58,19 +71,22 @@ function ValidatedField({
           {...inputProps}
           value={value}
           aria-invalid={invalid}
-          className={`w-full bg-surface border rounded-sm py-2.5 ${leftIcon ? "pl-9" : "pl-3"} pr-9 text-sm text-foreground placeholder-foreground-secondary/40 outline-none transition-colors ${
+          className={`w-full bg-surface border rounded-sm py-2.5 ${leftIcon ? "pl-9" : "pl-3"} ${trailing ? "pr-16" : "pr-9"} text-sm text-foreground placeholder-foreground-secondary/40 outline-none transition-colors ${
             invalid ? "border-red-500/70 focus:border-red-500" : valid ? "border-green-500/60 focus:border-green-500" : "border-border focus:border-accent/50"
           } ${className}`}
         />
-        {valid && <CheckCircle2 size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-green-500" />}
-        {invalid && <XCircle size={15} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-red-500" />}
+        {valid && <CheckCircle2 size={15} className={`pointer-events-none absolute ${statusPosition} top-1/2 -translate-y-1/2 text-green-500`} />}
+        {invalid && <XCircle size={15} className={`pointer-events-none absolute ${statusPosition} top-1/2 -translate-y-1/2 text-red-500`} />}
+        {trailing && <span className="absolute right-1.5 top-1/2 -translate-y-1/2">{trailing}</span>}
       </div>
-      {invalid && (
+      {invalid ? (
         <p className="mt-1.5 flex items-start gap-1.5 text-xs text-red-500">
           <XCircle size={12} className="mt-0.5 shrink-0" />
           <span>{error}</span>
         </p>
-      )}
+      ) : hint ? (
+        <p className="mt-1.5 text-[11px] leading-snug text-foreground-secondary/60">{hint}</p>
+      ) : null}
     </div>
   );
 }
@@ -78,12 +94,17 @@ function ValidatedField({
 export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
   const requestOtp = useUserStore((s) => s.requestOtp);
   const verifyOtp = useUserStore((s) => s.verifyOtp);
+  const loginWithMobile = useUserStore((s) => s.loginWithMobile);
+  const resetMobilePassword = useUserStore((s) => s.resetMobilePassword);
   const { language, setLanguage, t } = useLanguage();
 
   const [mode, setMode] = useState<AuthMode>("signin");
   const [step, setStep] = useState<AuthStep>("form");
   const [name, setName] = useState("");
   const [mobileNumber, setMobileNumber] = useState("");
+  const [password, setPassword] = useState(demo?.password ?? "");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [otp, setOtp] = useState("");
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -92,12 +113,28 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
   const [cooldown, setCooldown] = useState(0);
   const [remainingResends, setRemainingResends] = useState<number | null>(null);
 
+  // Field messages come from the shared validators in English; show them in the reader's language.
+  const fieldError = (message: string) => (message ? authErrorMessage(t, message) : "");
   const normalizedName = normalizeFullName(name);
   const normalizedMobile = demo?.mobileNumber ?? normalizeMobileNumber(mobileNumber);
-  const nameError = mode === "signup" ? fullNameValidationError(normalizedName) : "";
-  const mobileError = mobileNumberValidationError(normalizedMobile);
-  const formValid = mode === "signup" ? !nameError && !mobileError : !mobileError;
+  // A new password is chosen on the signup form, and with the code when resetting it.
+  const choosingPassword = mode === "signup" ? step === "form" : mode === "reset" && step === "otp";
+  const nameError = mode === "signup" ? fieldError(fullNameValidationError(normalizedName)) : "";
+  const mobileError = fieldError(mobileNumberValidationError(normalizedMobile));
+  const passwordError = choosingPassword
+    ? fieldError(passwordValidationError(password))
+    : password ? "" : t("auth.passwordRequired");
+  const confirmError = !choosingPassword
+    ? ""
+    : !confirmPassword ? t("auth.confirmPasswordRequired")
+      : confirmPassword !== password ? t("profile.passwordMismatch") : "";
+  const formValid = mode === "signin"
+    ? !mobileError && !passwordError
+    : mode === "signup"
+      ? !nameError && !mobileError && !passwordError && !confirmError
+      : !mobileError;
   const otpValid = isValidOtp(otp);
+  const otpFormValid = otpValid && (mode !== "reset" || (!passwordError && !confirmError));
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -121,26 +158,38 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
     setMode(nextMode);
     setStep("form");
     setOtp("");
+    setPassword(nextMode === "signin" ? demo?.password ?? "" : "");
+    setConfirmPassword("");
+    setShowPassword(false);
     setSubmitted(false);
     setCooldown(0);
     setRemainingResends(null);
     clearMessages();
-    if (nextMode === "signin") setName("");
+    if (nextMode !== "signup") setName("");
   };
 
   const requestOtpForCurrentMode = async () => {
-    return requestOtp({
-      mobileNumber: normalizedMobile,
-      purpose: mode === "signup" ? "signup" : "LOGIN",
-      name: mode === "signup" ? normalizedName : undefined,
-    });
+    return requestOtp(mode === "signup"
+      ? { mobileNumber: normalizedMobile, purpose: "signup", name: normalizedName, password, confirmPassword }
+      : { mobileNumber: normalizedMobile, purpose: "PASSWORD_RESET" });
   };
 
-  const handleRequestOtp = async (event: FormEvent) => {
+  const handleSignIn = async () => {
+    setLoading(true);
+    const result = await loginWithMobile(normalizedMobile, password);
+    setLoading(false);
+    if (!result.success) setError(authErrorMessage(t, result.error));
+  };
+
+  const handleSubmitForm = async (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
     clearMessages();
     if (!formValid) return;
+    if (mode === "signin") {
+      await handleSignIn();
+      return;
+    }
 
     setLoading(true);
     const result = await requestOtpForCurrentMode();
@@ -169,17 +218,34 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
       setError(t("auth.invalidVerificationCode"));
       return;
     }
+    if (!otpFormValid) return;
 
     setLoading(true);
-    const result = await verifyOtp(normalizedMobile, otp, mode === "signup" ? normalizedName : undefined);
+    if (mode === "signup") {
+      const result = await verifyOtp(normalizedMobile, otp, { name: normalizedName, password, confirmPassword });
+      setLoading(false);
+      if (!result.success) setError(authErrorMessage(t, result.error));
+      return;
+    }
+
+    const reset = await resetMobilePassword(normalizedMobile, otp, password, confirmPassword);
+    if (!reset.success) {
+      setLoading(false);
+      setError(authErrorMessage(t, reset.error));
+      return;
+    }
+    // The new password is set: sign in with it straight away.
+    const result = await loginWithMobile(normalizedMobile, password);
     setLoading(false);
     if (!result.success) {
-      setError(authErrorMessage(t, result.error));
+      switchMode("signin");
+      setMobileNumber(normalizedMobile);
+      setNotice(t("auth.passwordResetSuccess"));
     }
   };
 
   const handleResend = async () => {
-    if (cooldown > 0 || remainingResends === 0 || !formValid) return;
+    if (cooldown > 0 || remainingResends === 0 || mobileError) return;
     clearMessages();
     setLoading(true);
     const result = await requestOtpForCurrentMode();
@@ -236,6 +302,54 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
     </>
   );
 
+  const passwordToggle = (
+    <button
+      type="button"
+      onClick={() => setShowPassword((value) => !value)}
+      className="flex h-7 w-7 items-center justify-center rounded-sm text-foreground-secondary/55 hover:text-accent"
+      aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+      aria-pressed={showPassword}
+    >
+      {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
+    </button>
+  );
+
+  const newPasswordFields = (
+    <>
+      <ValidatedField
+        label={mode === "signup" ? t("auth.createPassword") : t("auth.newPassword")}
+        type={showPassword ? "text" : "password"}
+        value={password}
+        error={passwordError}
+        submitted={submitted}
+        onChange={(event) => setPassword(event.currentTarget.value)}
+        placeholder={t("auth.passwordPlaceholder")}
+        autoComplete="new-password"
+        leftIcon={<Lock size={13} />}
+        trailing={passwordToggle}
+        hint={t("auth.passwordRules")}
+      />
+      <ValidatedField
+        label={t("auth.confirmPassword")}
+        type={showPassword ? "text" : "password"}
+        value={confirmPassword}
+        error={confirmError}
+        submitted={submitted}
+        onChange={(event) => setConfirmPassword(event.currentTarget.value)}
+        placeholder={t("profile.reenterNewPassword")}
+        autoComplete="new-password"
+        leftIcon={<Lock size={13} />}
+      />
+    </>
+  );
+
+  const title = mode === "signup" ? t("auth.createYourAccount") : mode === "reset" ? t("auth.resetPassword") : t("auth.welcome");
+  const subtitle = mode === "signup"
+    ? t("auth.signUpPrompt")
+    : mode === "reset"
+      ? step === "form" ? t("auth.resetPrompt") : t("auth.resetCodePrompt")
+      : demo ? t("auth.demoSignIn", { password: demo.password }) : t("auth.signInPrompt");
+
   return (
     <div className="kl-auth">
       <button
@@ -262,16 +376,14 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
             <span />
           </div>
           <p className="kl-auth-eyebrow">{t("auth.formEyebrow")}</p>
-          <h1 className="kl-auth-card-title">{mode === "signup" ? t("auth.createYourAccount") : t("auth.welcome")}</h1>
-          <p className="kl-auth-card-sub">
-            {demo ? t("auth.demoSignIn", { code: demo.otp }) : mode === "signup" ? t("auth.signUpPrompt") : t("auth.signInPrompt")}
-          </p>
+          <h1 className="kl-auth-card-title">{title}</h1>
+          <p className="kl-auth-card-sub">{subtitle}</p>
         </div>
 
-        {step === "form" && !demo && renderModeTabs()}
+        {step === "form" && !demo && mode !== "reset" && renderModeTabs()}
 
         {step === "form" && (
-          <form key={`form-${mode}`} onSubmit={handleRequestOtp} className="kl-step space-y-4">
+          <form key={`form-${mode}`} onSubmit={handleSubmitForm} className="kl-step space-y-4">
             {mode === "signup" && (
               <ValidatedField
                 label={t("auth.fullName")}
@@ -298,24 +410,57 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
               onChange={(event) => setMobileNumber(event.currentTarget.value.replace(/\D/g, "").slice(0, 10))}
               onBlur={() => setMobileNumber(normalizedMobile)}
               placeholder={t("auth.mobilePlaceholder")}
-              autoComplete="tel"
+              autoComplete={mode === "signin" ? "username" : "tel"}
               leftIcon={<Phone size={13} />}
             />
+
+            {mode === "signin" && (
+              <div>
+                <ValidatedField
+                  label={t("auth.password")}
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  error={passwordError}
+                  submitted={submitted}
+                  onChange={(event) => setPassword(event.currentTarget.value)}
+                  autoComplete="current-password"
+                  leftIcon={<Lock size={13} />}
+                  trailing={passwordToggle}
+                />
+                {!demo && (
+                  <div className="mt-1.5 text-right">
+                    <button type="button" onClick={() => switchMode("reset")} className="text-xs font-semibold text-accent hover:underline">
+                      {t("auth.forgotPassword")}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {mode === "signup" && newPasswordFields}
 
             {notice && <p className="kl-auth-notice">{notice}</p>}
             {error && <p key={error} className="kl-auth-error kl-shake" role="alert">{error}</p>}
 
             <button type="submit" disabled={loading || !formValid} className="kl-auth-submit">
-              {submitLabel(t("auth.continue"))}
+              {submitLabel(mode === "signin" ? t("auth.signIn") : mode === "reset" ? t("auth.sendCode") : t("auth.continue"))}
             </button>
+
+            {mode === "reset" && (
+              <div className="text-center text-xs">
+                <button type="button" onClick={() => switchMode("signin")} className="text-foreground-secondary/60 hover:text-accent">
+                  {t("auth.backToSignIn")}
+                </button>
+              </div>
+            )}
           </form>
         )}
 
         {step === "otp" && (
-          <form key="otp" onSubmit={handleVerifyOtp} className="kl-step space-y-4">
+          <form key={`otp-${mode}`} onSubmit={handleVerifyOtp} className="kl-step space-y-4">
             <div className="flex items-center gap-2 rounded-md border border-border bg-surface px-3 py-2 text-xs text-foreground-secondary">
               <MessageCircle size={13} />
-              <span className="truncate">{demo ? t("profile.mobileNumber") : "WhatsApp OTP"} · {normalizedMobile}</span>
+              <span className="truncate">WhatsApp OTP · {normalizedMobile}</span>
             </div>
 
             <ValidatedField
@@ -333,25 +478,27 @@ export default function LoginForm({ demo }: { demo: DemoCredentials | null }) {
               className="text-center text-lg tracking-[0.4em]"
             />
 
+            {mode === "reset" && newPasswordFields}
+
             {notice && <p className="kl-auth-notice">{notice}</p>}
             {error && <p key={error} className="kl-auth-error kl-shake" role="alert">{error}</p>}
 
-            <button type="submit" disabled={loading || !otpValid} className="kl-auth-submit">
-              {submitLabel(mode === "signup" ? t("auth.verifyAndCreate") : t("auth.verifyCode"))}
+            <button type="submit" disabled={loading || !otpFormValid} className="kl-auth-submit">
+              {submitLabel(mode === "signup" ? t("auth.verifyAndCreate") : t("auth.setPasswordAndSignIn"))}
             </button>
 
             <div className="flex items-center justify-between gap-3 text-xs text-foreground-secondary/50">
               <button type="button" onClick={() => { setStep("form"); setOtp(""); setSubmitted(false); clearMessages(); }} className="hover:text-accent">
                 {t("common.back")}
               </button>
-              {!demo && <button
+              <button
                 type="button"
                 onClick={handleResend}
                 disabled={loading || cooldown > 0 || remainingResends === 0}
                 className="font-semibold text-accent hover:underline disabled:opacity-60"
               >
                 {remainingResends === 0 ? t("auth.resendLimitReached") : cooldown > 0 ? t("auth.resendIn", { seconds: cooldown }) : t("auth.resendCode")}
-              </button>}
+              </button>
             </div>
           </form>
         )}

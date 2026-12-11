@@ -26,12 +26,24 @@ export interface SignupFields {
 export interface MobileSignupFields {
   name: string;
   mobileNumber: string;
+  password: string;
   preferredLanguage: LanguageCode;
+}
+
+/** The new password and its confirmation, as signup and password reset ask for them. */
+export function newPasswordValidationError(password: unknown, confirmPassword: unknown): string {
+  const passwordError = passwordValidationError(password);
+  if (passwordError) return passwordError;
+  if (typeof confirmPassword !== "string" || !confirmPassword) return "Confirm password is required";
+  if (password !== confirmPassword) return "Passwords do not match.";
+  return "";
 }
 
 export function parseMobileSignupFields(body: {
   name?: unknown;
   mobileNumber?: unknown;
+  password?: unknown;
+  confirmPassword?: unknown;
   preferredLanguage?: unknown;
 }): { fields: MobileSignupFields | null; error: string } {
   const name = normalizeFullName(body.name);
@@ -44,10 +56,14 @@ export function parseMobileSignupFields(body: {
   const mobileError = mobileNumberValidationError(mobileNumber);
   if (mobileError) return { fields: null, error: mobileError };
 
+  const passwordError = newPasswordValidationError(body.password, body.confirmPassword);
+  if (passwordError) return { fields: null, error: passwordError };
+
   return {
     fields: {
       name,
       mobileNumber,
+      password: body.password as string,
       preferredLanguage,
     },
     error: "",

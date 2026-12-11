@@ -132,11 +132,15 @@ interface UserState {
     expiresInSeconds?: number;
     remainingResends?: number;
   }>;
+  /** Mobile signup: the WhatsApp code creates the account with its name and password. */
   verifyOtp: (
     mobileNumber: string,
     otp: string,
-    name?: string,
+    signup: { name: string; password: string; confirmPassword: string },
   ) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
+  loginWithMobile: (mobileNumber: string, password: string) => Promise<{ success: boolean; error?: string; dummy?: boolean }>;
+  /** Forgot password: the WhatsApp code from requestOtp (PASSWORD_RESET) sets a new password. */
+  resetMobilePassword: (mobileNumber: string, otp: string, password: string, confirmPassword: string) => Promise<{ success: boolean; error?: string }>;
   hydrateSession: () => Promise<UserProfile | null>;
 
   register: (data: { username: string; email: string; password: string; profileImage?: string }) => { success: boolean; error?: string };
@@ -186,15 +190,15 @@ export const useUserStore = create<UserState>()((set, get) => ({
     }
   },
 
-  verifyOtp: async (mobileNumber, otp, name) => {
+  verifyOtp: async (mobileNumber, otp, signup) => {
     try {
       const response = await authJsonFetch<AuthResponse>("/api/auth/verify-otp", {
         method: "POST",
         body: JSON.stringify({
           mobileNumber,
           otp,
-          name,
-          intent: name ? "signup" : "signin",
+          ...signup,
+          intent: "signup",
           preferredLanguage: getStoredLanguage(),
         }),
       });
@@ -241,6 +245,33 @@ export const useUserStore = create<UserState>()((set, get) => ({
       return { success: true, dummy: response.dummy };
     } catch (error: unknown) {
       return { success: false, error: error instanceof Error ? error.message : "Login failed" };
+    }
+  },
+
+  loginWithMobile: async (mobileNumber, password) => {
+    try {
+      const response = await authJsonFetch<AuthResponse>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ mobileNumber, password, preferredLanguage: getStoredLanguage() }),
+      });
+      if (!response.user) return { success: false, error: "Login failed" };
+      const user = normalizeUser(response.user);
+      set({ currentUser: user, users: [user], isAuthenticated: true, sessionChecked: true });
+      return { success: true, dummy: response.dummy };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : "Login failed" };
+    }
+  },
+
+  resetMobilePassword: async (mobileNumber, otp, password, confirmPassword) => {
+    try {
+      await authJsonFetch<AuthResponse>("/api/auth/reset-password", {
+        method: "POST",
+        body: JSON.stringify({ mobileNumber, otp, password, confirmPassword }),
+      });
+      return { success: true };
+    } catch (error: unknown) {
+      return { success: false, error: error instanceof Error ? error.message : "Failed to reset password" };
     }
   },
 

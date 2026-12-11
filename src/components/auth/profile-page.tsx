@@ -80,16 +80,14 @@ function ProfileSection({
           {contactLabel && <p className="text-xs text-foreground-secondary/60 mt-0.5">{contactLabel}</p>}
         </div>
         <div className="flex w-full max-w-xs flex-col gap-2">
-          {currentUser.hasPassword && (
-            <button
-              type="button"
-              onClick={() => setShowPasswordModal(true)}
-              className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
-            >
-              <Lock size={13} />
-              {t("profile.changePassword")}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowPasswordModal(true)}
+            className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"
+          >
+            <Lock size={13} />
+            {currentUser.hasPassword ? t("profile.changePassword") : t("profile.setPassword")}
+          </button>
           <button
             onClick={() => { logout(); }}
             className="flex w-full items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-foreground-secondary border border-border rounded-sm hover:bg-surface-highlight transition-colors cursor-pointer"

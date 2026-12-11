@@ -5,6 +5,7 @@ import { X, Lock, Eye, EyeOff } from "lucide-react";
 import { useUserStore } from "@/store/user-store";
 import { useLanguage } from "@/components/language-provider";
 import { knownMessageKey } from "@/lib/i18n";
+import { passwordValidationError } from "@/lib/auth/validation";
 
 export default function ChangePasswordModal({ onClose }: { onClose: () => void }) {
   const changePassword = useUserStore((s) => s.changePassword);
@@ -25,7 +26,9 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
     e.preventDefault();
     setError("");
     if (hasExistingPassword && !currentPw) { setError(t("profile.enterCurrentPassword")); return; }
-    if (newPw.length < 8) { setError(t("profile.passwordMin")); return; }
+    // The same rules the server applies (8+ characters, upper and lower case, a number, a symbol).
+    const newPwError = passwordValidationError(newPw);
+    if (newPwError) { setError(t(knownMessageKey(newPwError) || "profile.passwordMin")); return; }
     if (newPw !== confirmPw) { setError(t("profile.passwordMismatch")); return; }
     setLoading(true);
     const result = await changePassword(hasExistingPassword ? currentPw : "", newPw);
@@ -52,7 +55,7 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
         <div className="flex items-center justify-between px-4 py-3 border-b border-border">
           <div className="flex items-center gap-2">
             <Lock size={13} style={{ color: "var(--color-accent)" }} />
-            <span className="text-xs font-semibold text-foreground">{t("profile.changePassword")}</span>
+            <span className="text-xs font-semibold text-foreground">{hasExistingPassword ? t("profile.changePassword") : t("profile.setPassword")}</span>
           </div>
           <button onClick={onClose} className="p-1 rounded-sm text-foreground-secondary hover:text-foreground hover:bg-surface-highlight transition-colors cursor-pointer" aria-label={t("common.close")}>
             <X size={14} />
@@ -85,6 +88,7 @@ export default function ChangePasswordModal({ onClose }: { onClose: () => void }
                   {showNew ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>
               </div>
+              <p className="mt-1 text-[10px] leading-snug text-foreground-secondary/55">{t("auth.passwordRules")}</p>
             </div>
             <div>
               <label className="text-[10px] font-semibold text-foreground-secondary/70 mb-1 block">{t("profile.confirmPassword")}</label>

@@ -117,6 +117,13 @@ const KNOWN_MESSAGE_TO_KEY: Record<string, string> = {
   "Too many verification attempts. Please request a new OTP.": "auth.tooManyVerificationAttempts",
   "Too many login attempts. Please try again later.": "auth.tooManyLoginAttempts",
   "Please wait before requesting another OTP.": "auth.otpCooldown",
+  "Sign in with your mobile number and password": "auth.signInPrompt",
+  "Invalid mobile number or password.": "auth.invalidMobileCredentials",
+  "This account has no password yet. Use Forgot password to set one.": "auth.noPasswordYet",
+  "Phone verification is not configured": "auth.phoneVerificationUnavailable",
+  "Phone verification is unavailable": "auth.phoneVerificationUnavailable",
+  "Unable to send verification code": "auth.phoneVerificationUnavailable",
+  "Too many verification attempts": "auth.tooManyVerificationAttempts",
 };
 
 export function isLanguageCode(value: string | null | undefined): value is LanguageCode {

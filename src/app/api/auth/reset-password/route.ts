@@ -9,24 +9,83 @@ import { hashPassword } from "@/lib/auth/password";
 import {
   emailValidationError,
   isValidOtp,
+  mobileNumberValidationError,
   normalizeEmail,
+  normalizeMobileNumber,
   passwordValidationError,
 } from "@/lib/auth/validation";
 import { isDummyAuthEnabled } from "@/lib/auth/demo";
+import { findMobileAccount } from "@/lib/auth/mobile-account";
+import { verifyPhoneNumber } from "@/lib/auth/mobile-otp";
+import { newPasswordValidationError } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+interface ResetPasswordBody {
+  email?: unknown;
+  mobileNumber?: unknown;
+  otp?: unknown;
+  password?: unknown;
+  confirmPassword?: unknown;
+}
+
+/**
+ * Sets a new password for a mobile account with the WhatsApp code sent by
+ * /api/auth/request-otp (purpose PASSWORD_RESET): Forgot password, and older accounts that were
+ * created before signup asked for a password. Other sessions are signed out.
+ */
+async function resetMobilePassword(request: NextRequest, body: ResetPasswordBody) {
+  const mobileNumber = normalizeMobileNumber(body.mobileNumber);
+  const otp = typeof body.otp === "string" ? body.otp.trim() : "";
+  const mobileError = mobileNumberValidationError(mobileNumber);
+  if (mobileError) {
+    return NextResponse.json({ success: false, error: mobileError }, { status: 400, headers: noStoreHeaders() });
+  }
+  if (!isValidOtp(otp)) {
+    return NextResponse.json({ success: false, error: "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
+  }
+  const passwordError = newPasswordValidationError(body.password, body.confirmPassword);
+  if (passwordError) {
+    return NextResponse.json({ success: false, error: passwordError }, { status: 400, headers: noStoreHeaders() });
+  }
+
+  if (!isPrismaConfigured()) {
+    return NextResponse.json({ success: false, error: "PostgreSQL is not configured" }, { status: 503, headers: noStoreHeaders() });
+  }
+
+  const ip = getRequestIp(request);
+  if (!checkRateLimit(`reset-ip:${ip}`, 20, 15 * 60 * 1000) || !checkRateLimit(`reset-mobile:${mobileNumber}`, 8, 15 * 60 * 1000)) {
+    return NextResponse.json(
+      { success: false, error: "Too many verification attempts. Please try again later." },
+      { status: 429, headers: noStoreHeaders() },
+    );
+  }
+
+  const prisma = getPrisma();
+  const user = await findMobileAccount(prisma, mobileNumber);
+  if (!user || !user.emailVerified) {
+    return NextResponse.json({ success: false, error: "No account found with this mobile number" }, { status: 404, headers: noStoreHeaders() });
+  }
+  if (user.blocked) {
+    return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
+  }
+
+  await verifyPhoneNumber(mobileNumber, otp);
+  const now = new Date();
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: user.id }, data: { passwordHash: hashPassword(body.password as string) } }),
+    prisma.userSession.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: now } }),
+  ]);
+  return NextResponse.json({ success: true }, { headers: noStoreHeaders() });
+}
 
 export async function POST(request: NextRequest) {
   try {
     requireSameOrigin(request);
     if (isDummyAuthEnabled()) return NextResponse.json({ success: false, error: "Use the demo mobile number" }, { status: 400, headers: noStoreHeaders() });
-    const body = await request.json().catch(() => ({})) as {
-      email?: unknown;
-      otp?: unknown;
-      password?: unknown;
-      confirmPassword?: unknown;
-    };
+    const body = await request.json().catch(() => ({})) as ResetPasswordBody;
+    if (typeof body.mobileNumber === "string") return await resetMobilePassword(request, body);
 
     const email = normalizeEmail(body.email);
     const otp = typeof body.otp === "string" ? body.otp.trim() : "";

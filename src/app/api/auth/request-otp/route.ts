@@ -23,6 +23,7 @@ import {
   normalizeMobileNumber,
 } from "@/lib/auth/validation";
 import { isDemoOtpRequest, isDummyAuthEnabled } from "@/lib/auth/demo";
+import { findMobileAccount } from "@/lib/auth/mobile-account";
 import { parseMobileSignupFields, parseSignupFields } from "@/lib/auth/signup";
 
 export const runtime = "nodejs";
@@ -57,10 +58,15 @@ function isMobileOtpRequest(body: RequestOtpBody): boolean {
   return typeof body.mobileNumber === "string" || !body.email;
 }
 
+/**
+ * Mobile accounts get a WhatsApp code only to verify the number when signing up, and to set a new
+ * password (Forgot password, or an older account that was created without one). Signing in is
+ * mobile number and password, through /api/auth/login.
+ */
 async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purpose: AuthOtpPurpose) {
-  if (purpose === "PASSWORD_RESET") {
+  if (purpose === "LOGIN") {
     return NextResponse.json(
-      { success: false, error: "Password reset is not available for mobile OTP." },
+      { success: false, error: "Sign in with your mobile number and password" },
       { status: 400, headers: noStoreHeaders() },
     );
   }
@@ -95,15 +101,17 @@ async function requestMobileOtp(request: NextRequest, body: RequestOtpBody, purp
 
   const prisma = getPrisma();
   const authEmail = mobileNumberToAuthEmail(mobileNumber);
-  const existing = await prisma.user.findFirst({
-    where: { OR: [{ mobileNumber }, { email: authEmail }] },
-    select: { blocked: true, emailVerified: true },
-  });
+  const existing = purpose === "PASSWORD_RESET"
+    ? await findMobileAccount(prisma, mobileNumber)
+    : await prisma.user.findFirst({
+      where: { OR: [{ mobileNumber }, { email: authEmail }] },
+      select: { blocked: true, emailVerified: true },
+    });
 
   if (purpose === "SIGNUP" && existing?.emailVerified) {
     return NextResponse.json({ success: false, error: "Mobile number already registered" }, { status: 409, headers: noStoreHeaders() });
   }
-  if (purpose === "LOGIN" && (!existing || !existing.emailVerified)) {
+  if (purpose === "PASSWORD_RESET" && (!existing || !existing.emailVerified)) {
     return NextResponse.json({ success: false, error: "No account found with this mobile number" }, { status: 404, headers: noStoreHeaders() });
   }
   if (existing?.blocked) {

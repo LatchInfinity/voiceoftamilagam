@@ -1,7 +1,7 @@
 import type { AuthOtpPurpose } from "./otp";
 import { normalizeMobileNumber } from "./validation";
 
-export const DEMO_CREDENTIALS = { mobileNumber: "9000000000", otp: "123456" } as const;
+export const DEMO_CREDENTIALS = { mobileNumber: "9000000000", otp: "123456", password: "Kural@2026" } as const;
 export type DemoCredentials = typeof DEMO_CREDENTIALS;
 export const DEMO_READER_ID = "kural-demo-reader";
 export const DEMO_EMAIL = "reader@demo.invalid";

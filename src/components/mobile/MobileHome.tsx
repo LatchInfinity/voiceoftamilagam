@@ -500,16 +500,14 @@ export default function MobileHome() {
                 <Camera size={14} />
                 <span>{t("profile.picture")}</span>
               </button>
-              {currentUser?.hasPassword && (
-                <button
-                  type="button"
-                  onClick={() => setProfilePanel((panel) => panel === "password" ? null : "password")}
-                  className="kural-mobile-account-action"
-                >
-                  <Lock size={14} />
-                  <span>{t("profile.changePassword")}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setProfilePanel((panel) => panel === "password" ? null : "password")}
+                className="kural-mobile-account-action"
+              >
+                <Lock size={14} />
+                <span>{currentUser?.hasPassword ? t("profile.changePassword") : t("profile.setPassword")}</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setActiveNav("saved")}

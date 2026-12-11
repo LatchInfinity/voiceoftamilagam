@@ -223,7 +223,8 @@
     "todaysProgress": "Today's Progress",
     "uploadFailed": "Upload failed. Try again.",
     "uploading": "Uploading...",
-    "username": "Username"
+    "username": "Username",
+    "setPassword": "Set Password"
   },
   "auth": {
     "accountBlocked": "This account is blocked.",
@@ -241,9 +242,9 @@
     "databaseNotConfigured": "PostgreSQL is not configured. Add DATABASE_URL to .env.local and run npm run db:migrate.",
     "dateOfBirthFuture": "Date of birth cannot be in the future",
     "dateOfBirthRequired": "Date of birth is required",
-    "demoSignIn": "Sign in with the demo mobile number and code {code}.",
+    "demoSignIn": "Sign in with the demo mobile number and password {password}.",
     "useDemoNumber": "Use the demo mobile number shown on the sign-in screen.",
-    "invalidDemoCredentials": "Check the demo mobile number and code.",
+    "invalidDemoCredentials": "Check the demo mobile number and password.",
     "emailProviderNotConfigured": "Email OTP provider is not configured.",
     "emailRequired": "Email address is required",
     "fillAllFields": "Please fill in all fields",
@@ -304,7 +305,7 @@
     "strengthStrong": "Strong",
     "registrationFailed": "Registration failed",
     "signIn": "Sign In",
-    "signInPrompt": "Sign in with your WhatsApp OTP",
+    "signInPrompt": "Sign in with your mobile number and password",
     "signUp": "Sign Up",
     "signUpPrompt": "Create your account with a verified mobile number",
     "usernameMin": "Username must be at least 3 characters",
@@ -324,7 +325,17 @@
     "featureIllustrated": "A picture for every story",
     "demoNowPlaying": "Now playing",
     "demoHeadline": "Heavy rain likely across Chennai today",
-    "formEyebrow": "Sign in to start listening"
+    "formEyebrow": "Sign in to start listening",
+    "createPassword": "Create Password",
+    "passwordRules": "At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.",
+    "resetPrompt": "Enter your mobile number. We'll send a code on WhatsApp to set a new password.",
+    "setPasswordAndSignIn": "Set Password & Sign In",
+    "backToSignIn": "Back to sign in",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "invalidMobileCredentials": "Incorrect mobile number or password.",
+    "noPasswordYet": "This account has no password yet. Tap Forgot Password? to set one with a WhatsApp code.",
+    "phoneVerificationUnavailable": "WhatsApp verification is unavailable right now. Please try again later."
   },
   "toasts": {
     "articleRemoved": "Article removed from saved",

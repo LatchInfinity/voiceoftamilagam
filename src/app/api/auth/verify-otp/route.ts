@@ -56,18 +56,20 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
     return NextResponse.json({ success: false, error: mobileError || "Invalid verification code" }, { status: 400, headers: noStoreHeaders() });
   }
 
-  if (purpose === "PASSWORD_RESET") {
+  // A mobile code only creates an account here. Signing in is mobile number and password
+  // (/api/auth/login), and a code sent for a new password is used at /api/auth/reset-password.
+  if (purpose !== "SIGNUP") {
     return NextResponse.json(
-      { success: false, error: "Password reset is not available for mobile OTP." },
+      { success: false, error: purpose === "LOGIN" ? "Sign in with your mobile number and password" : "Use the password reset endpoint for password reset OTPs" },
       { status: 400, headers: noStoreHeaders() },
     );
   }
 
-  const preferredLanguage = isLanguagePreference(body.preferredLanguage) ? body.preferredLanguage : "ta";
-  const signup = purpose === "SIGNUP" ? parseMobileSignupFields(body) : { fields: null, error: "" };
-  if (purpose === "SIGNUP" && !signup.fields) {
+  const signup = parseMobileSignupFields(body);
+  if (!signup.fields) {
     return NextResponse.json({ success: false, error: signup.error }, { status: 400, headers: noStoreHeaders() });
   }
+  const fields = signup.fields;
 
   const authEmail = mobileNumberToAuthEmail(mobileNumber);
   if (!isPrismaConfigured()) {
@@ -84,11 +86,8 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
     where: { OR: [{ mobileNumber }, { email: authEmail }] },
   });
 
-  if (purpose === "SIGNUP" && existingUser?.emailVerified) {
+  if (existingUser?.emailVerified) {
     return NextResponse.json({ success: false, error: "Mobile number already registered" }, { status: 409, headers: noStoreHeaders() });
-  }
-  if (purpose === "LOGIN" && (!existingUser || !existingUser.emailVerified)) {
-    return NextResponse.json({ success: false, error: "No account found with this mobile number" }, { status: 404, headers: noStoreHeaders() });
   }
   if (existingUser?.blocked) {
     return NextResponse.json({ success: false, error: "Account is blocked" }, { status: 403, headers: noStoreHeaders() });
@@ -96,36 +95,19 @@ async function verifyMobileOtp(request: NextRequest, body: VerifyOtpBody, purpos
 
   await verifyPhoneNumber(mobileNumber, otp);
   const now = new Date();
-  const user = await prisma.$transaction(async (tx) => {
-    if (purpose === "SIGNUP" && signup.fields) {
-      const data = {
-        email: authEmail,
-        name: signup.fields.name,
-        mobileNumber,
-        preferredLanguage: signup.fields.preferredLanguage,
-        emailVerified: true,
-        lastLogin: now,
-      };
-
-      if (existingUser) {
-        return tx.user.update({
-          where: { id: existingUser.id },
-          data,
-        });
-      }
-
-      return tx.user.create({ data });
-    }
-
-    if (!existingUser) throw new AuthError("No account found with this mobile number", 404);
-    return tx.user.update({
-      where: { id: existingUser.id },
-      data: {
-        preferredLanguage,
-        lastLogin: now,
-      },
-    });
-  });
+  const data = {
+    email: authEmail,
+    name: fields.name,
+    mobileNumber,
+    passwordHash: hashPassword(fields.password),
+    preferredLanguage: fields.preferredLanguage,
+    emailVerified: true,
+    lastLogin: now,
+  };
+  // An unverified row is left by a signup that never entered its code; the verified number takes it over.
+  const user = existingUser
+    ? await prisma.user.update({ where: { id: existingUser.id }, data })
+    : await prisma.user.create({ data });
 
   const session = await createAuthSession(prisma, user, request);
   const response = NextResponse.json({ success: true, user: toPublicUser(user) }, { headers: noStoreHeaders() });
