@@ -14,6 +14,7 @@ import { isMostlyTamil } from "@/lib/news-text";
 import { getPrisma, isPrismaConfigured } from "@/lib/prisma";
 import { ensurePermanentNews } from "@/lib/permanent-news";
 import { sharedFeedProbeErrored, sharedFeedReady } from "@/lib/feed-reader";
+import { scheduleNarrationPregeneration } from "@/lib/narration-pregen";
 
 /** Pick the editorial illustration that matches this specific story at ingest time. */
 function articleIllustration(article: ParsedArticle, category: string, retention: string): { url: string; prompt: string } {
@@ -754,6 +755,8 @@ async function runSyncPipeline(syncId: string, shared: boolean): Promise<RssSync
 
   const metadata = readSyncMetadataById(db, syncId);
   console.log(`[RSS COMPLETE] syncId=${syncId} articlesAdded=${totalNew} articlesSkipped=${articlesSkipped} totalFound=${totalFound}`);
+  // Record the new stories' narration now, so Listen plays without waiting for ElevenLabs.
+  scheduleNarrationPregeneration("rss_sync");
 
   return {
     status: "success",
@@ -1021,6 +1024,7 @@ export async function syncSingleSource(source: RSSSourceConfig): Promise<{
     `).run(result.articles.length, articlesNew, articlesDuplicate, sourceSyncId);
 
     const videosBackfilled = backfillArticleVideos(db);
+    if (articlesNew > 0) scheduleNarrationPregeneration("rss_source_sync");
     return { status: "success", articlesNew, articlesFound: result.articles.length, articlesFiltered, videosBackfilled, error: null };
   } catch (err: unknown) {
     const message = errorMessage(err);
