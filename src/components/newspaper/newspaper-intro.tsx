@@ -1,6 +1,6 @@
 "use client";
 import { useState, useCallback, useEffect, useRef, useMemo, memo } from "react";
-import { motion, AnimatePresence, animate, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { Bookmark, BookmarkCheck, ChevronLeft, ChevronRight, ExternalLink, Heart, Languages, Newspaper, Share2, Star, ThumbsUp, TrendingUp, Volume2, X } from "lucide-react";
 import { useAppStore } from "@/store/app-store";
 import { NEWS_PREVIEW_DURATION_SECONDS, useAudioStore } from "@/store/audio-store";
@@ -14,6 +14,7 @@ import { getArticleContentText, getArticleDisplayText, getArticleHeadlineText } 
 import type { NewsItem, ReactionType } from "@/types";
 import type { QueueItem } from "@/lib/audio-engine";
 import NewsIllustration from "@/components/news-illustration";
+import { BROADSHEET_TURN_SECONDS, NewspaperBroadsheet } from "@/components/newspaper/broadsheet";
 
 const CLOSE_DURATION = 520;
 const OPEN_DURATION = 640;
@@ -94,12 +95,6 @@ const reactionColors: Record<ReactionType, string> = {
 
 const newspaperReactionTypes = ["like", "love"] as const satisfies readonly ReactionType[];
 const mobileNewspaperReactionTypes = newspaperReactionTypes;
-
-/** Seconds one leaf takes to travel from one side of the spine to the other. */
-const PAGE_TURN_DURATION = 0.95;
-/** Slow lift off the page, quick swing through the middle, soft landing. */
-const PAGE_TURN_EASE: [number, number, number, number] = [0.42, 0.02, 0.18, 1];
-const SPREAD_PAGE_HEIGHT = "min(82vh, 840px)";
 
 function readingTimeFor(text: string, language: "ta" | "en"): string {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
@@ -997,346 +992,6 @@ export function MobileNewspaperView() {
   );
 }
 
-interface SpreadPageData {
-  article: NewsItem | null;
-  companions: NewsItem[];
-}
-
-interface SpreadTurn {
-  from: number;
-  to: number;
-  dir: 1 | -1;
-}
-
-function getSpreadPages(newsData: NewsItem[], spreadIndex: number): { left: SpreadPageData; right: SpreadPageData } {
-  const left = newsData[spreadIndex * 2] ?? null;
-  const right = newsData[spreadIndex * 2 + 1] ?? null;
-  const visibleArticleIds = new Set([left?.id, right?.id].filter((id): id is string => Boolean(id)));
-  const relatedArticlesFor = (startIndex: number): NewsItem[] =>
-    [...newsData.slice(startIndex), ...newsData.slice(0, startIndex)]
-      .filter((item) => !visibleArticleIds.has(item.id))
-      .slice(0, 4);
-
-  return {
-    left: { article: left, companions: left ? relatedArticlesFor(spreadIndex * 2 + 2) : [] },
-    right: { article: right, companions: right ? relatedArticlesFor(spreadIndex * 2 + 4) : [] },
-  };
-}
-
-function SpreadPage({ page, activeArticleId, edition, handlePlay, handleReactionFn }: {
-  page: SpreadPageData;
-  activeArticleId: string | null;
-  edition: ReturnType<typeof getCurrentEdition>;
-  handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
-  handleReactionFn: (articleId: string, reaction: ReactionType) => void;
-}) {
-  const { t } = useLanguage();
-
-  if (!page.article) {
-    return (
-      <div className="relative flex flex-1 items-center justify-center overflow-hidden rounded-[1px]"
-        style={{ height: SPREAD_PAGE_HEIGHT, background: "#f5f5f0" }}
-      >
-        <PaperTexture />
-        <span className="text-[9px] font-medium tracking-wider" style={{ color: "#ccc" }}>— {t("newspaper.endOfEdition")} —</span>
-      </div>
-    );
-  }
-
-  return (
-    <PageCard
-      article={page.article}
-      isActive={activeArticleId === page.article.id}
-      edition={edition}
-      handlePlay={handlePlay}
-      handleReaction={handleReactionFn}
-      companionArticles={page.companions}
-    />
-  );
-}
-
-/**
- * One sheet of newsprint swinging over the spine. It mounts for a single turn,
- * drives every transform and shadow from one progress value (0 = flat on the
- * page it leaves, 1 = flat on the page it lands on) and reports when it lands.
- */
-function PageTurnLeaf({ dir, front, back, onComplete }: {
-  dir: 1 | -1;
-  front: React.ReactNode;
-  back: React.ReactNode;
-  onComplete: () => void;
-}) {
-  const progress = useMotionValue(0);
-  const onCompleteRef = useRef(onComplete);
-
-  useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
-
-  useEffect(() => {
-    let active = true;
-    const controls = animate(progress, 1, { duration: PAGE_TURN_DURATION, ease: PAGE_TURN_EASE });
-    controls.finished.then(
-      () => { if (active) onCompleteRef.current(); },
-      () => undefined,
-    );
-    return () => {
-      active = false;
-      controls.stop();
-    };
-  }, [progress]);
-
-  // Forward turns hinge the right page on its left edge and swing it over to
-  // the left (negative rotateY); backward turns mirror that.
-  const rotateY = useTransform(progress, (value) => value * -180 * dir);
-  // The sheet lifts toward the reader in the middle of the swing...
-  const lift = useTransform(progress, [0, 0.5, 1], [0, 64, 0]);
-  // ...and its free edge sags behind the spine like soft newsprint.
-  const sag = useTransform(progress, [0, 0.3, 0.68, 1], [0, 2.6 * dir, 1.1 * dir, 0]);
-  // Lighting: the face turning away from the light darkens, the face turning
-  // toward it brightens, and a glossy sheen rolls across the curve.
-  const frontShade = useTransform(progress, [0, 0.5], [0, 0.6]);
-  const backShade = useTransform(progress, [0.5, 1], [0.6, 0]);
-  const sheen = useTransform(progress, [0, 0.22, 0.45, 0.55, 0.78, 1], [0, 0.4, 0, 0, 0.32, 0]);
-  const dropShadow = useTransform(progress, [0, 0.5, 1], [0, 1, 0]);
-  // Shadow the leaf throws on the page it uncovers (shrinks toward the spine
-  // as the leaf stands up) and on the page it is about to cover (grows).
-  const revealShadowOpacity = useTransform(progress, [0, 0.12, 0.5], [0, 0.7, 0]);
-  const revealShadowScale = useTransform(progress, [0, 0.5], [1, 0.08]);
-  const landShadowOpacity = useTransform(progress, [0.5, 0.9, 1], [0, 0.6, 0]);
-  const landShadowScale = useTransform(progress, [0.5, 1], [0.08, 1]);
-
-  // Screen side of the spine for the sheet's front, its back, and the pages below.
-  const frontSpine = dir > 0 ? "left" : "right";
-  const backSpine = dir > 0 ? "right" : "left";
-  const frontAway = backSpine;
-  const backAway = frontSpine;
-  const revealSide = dir > 0 ? "right" : "left";
-  const landSide = dir > 0 ? "left" : "right";
-
-  const faceStyle: React.CSSProperties = {
-    backfaceVisibility: "hidden",
-    WebkitBackfaceVisibility: "hidden",
-  };
-
-  const renderFace = (content: React.ReactNode, spine: "left" | "right", away: "left" | "right", shade: typeof frontShade) => (
-    <>
-      <motion.div
-        className="absolute inset-0"
-        style={{ opacity: dropShadow, boxShadow: "0 22px 60px rgba(20,12,4,0.38), 0 6px 18px rgba(20,12,4,0.22)" }}
-      />
-      <div className="absolute inset-0 flex">{content}</div>
-      <div
-        className="absolute inset-y-0 w-5"
-        style={{ [spine]: 0, background: `linear-gradient(to ${away}, rgba(0,0,0,0.13), rgba(0,0,0,0.04) 45%, transparent)` }}
-      />
-      <motion.div
-        className="absolute inset-0"
-        style={{ opacity: shade, background: `linear-gradient(to ${away}, rgba(28,18,8,0.22), rgba(28,18,8,0.5) 70%, rgba(28,18,8,0.72))` }}
-      />
-      <motion.div
-        className="absolute inset-0"
-        style={{ opacity: sheen, background: `linear-gradient(to ${away}, transparent 18%, rgba(255,250,240,0.85) 52%, transparent 82%)`, mixBlendMode: "soft-light" }}
-      />
-    </>
-  );
-
-  return (
-    <div
-      className="pointer-events-none absolute inset-0 z-30"
-      aria-hidden="true"
-      inert
-      style={{ perspective: "2400px", perspectiveOrigin: "50% 45%" }}
-    >
-      <motion.div
-        className="absolute inset-y-0 w-1/2"
-        style={{
-          [revealSide]: 0,
-          opacity: revealShadowOpacity,
-          scaleX: revealShadowScale,
-          transformOrigin: `${frontSpine} center`,
-          background: `linear-gradient(to ${revealSide}, rgba(20,12,4,0.55), rgba(20,12,4,0.22) 55%, transparent)`,
-        }}
-      />
-      <motion.div
-        className="absolute inset-y-0 w-1/2"
-        style={{
-          [landSide]: 0,
-          opacity: landShadowOpacity,
-          scaleX: landShadowScale,
-          transformOrigin: `${backSpine} center`,
-          background: `linear-gradient(to ${landSide}, rgba(20,12,4,0.5), rgba(20,12,4,0.2) 55%, transparent)`,
-        }}
-      />
-
-      <motion.div
-        className="absolute inset-y-0 w-1/2"
-        style={{
-          left: dir > 0 ? "50%" : 0,
-          transformOrigin: `${frontSpine} center`,
-          transformStyle: "preserve-3d",
-          rotateY,
-          z: lift,
-          skewY: sag,
-          willChange: "transform",
-        }}
-      >
-        <div className="absolute inset-0" style={faceStyle}>
-          {renderFace(front, frontSpine, frontAway, frontShade)}
-        </div>
-        <div className="absolute inset-0" style={{ ...faceStyle, transform: "rotateY(180deg)" }}>
-          {renderFace(back, backSpine, backAway, backShade)}
-        </div>
-      </motion.div>
-    </div>
-  );
-}
-
-/** A dog-eared outer corner: a hint that the page can be turned, and a click target for it. */
-function PageCornerTurn({ side, label, onTurn }: { side: "left" | "right"; label: string; onTurn: () => void }) {
-  // Gradient runs from the outer corner inward.
-  const angle = side === "right" ? 225 : 135;
-  const foldSize = "absolute top-0 block h-3.5 w-3.5 transition-all duration-300 ease-out group-hover:h-10 group-hover:w-10 group-focus-visible:h-10 group-focus-visible:w-10";
-
-  return (
-    <button
-      type="button"
-      onClick={onTurn}
-      aria-label={label}
-      title={label}
-      className="group absolute top-0 z-20 h-10 w-10 cursor-pointer"
-      style={{ [side]: 0 }}
-    >
-      {/* The page underneath, showing where the corner has folded away. */}
-      <span className={foldSize} style={{ [side]: 0, background: `linear-gradient(${angle}deg, #e4dbcc 0 50%, transparent 50%)` }} />
-      {/* The back of the folded corner. */}
-      <span
-        className={foldSize}
-        style={{
-          [side]: 0,
-          background: `linear-gradient(${angle}deg, transparent 50%, #ece3d4 50%, #fffaf1 74%, #d6cab6 100%)`,
-          filter: `drop-shadow(${side === "right" ? -2 : 2}px 3px 3px rgba(40,26,12,0.3))`,
-        }}
-      />
-    </button>
-  );
-}
-
-const NewspaperSpread = memo(function NewspaperSpread({
-  spreadIndex, activeArticleId, edition,
-  handlePlay, handleReactionFn, newsData,
-  canPrev, canNext, onTurn,
-}: {
-  spreadIndex: number;
-  activeArticleId: string | null;
-  edition: ReturnType<typeof getCurrentEdition>;
-  handlePlay: (item: NewsItem, language?: "ta" | "en") => void;
-  handleReactionFn: (articleId: string, reaction: ReactionType) => void;
-  newsData: NewsItem[];
-  canPrev: boolean;
-  canNext: boolean;
-  onTurn: (dir: 1 | -1) => void;
-}) {
-  const { t } = useLanguage();
-  const reduceMotion = useReducedMotion();
-  const [displayedIndex, setDisplayedIndex] = useState(spreadIndex);
-  const [turn, setTurn] = useState<SpreadTurn | null>(null);
-
-  // The spread on the desk follows the requested one, one leaf at a time.
-  // (State adjusted during render, so the turn starts in the same frame.)
-  if (!turn && spreadIndex !== displayedIndex) {
-    if (reduceMotion) {
-      setDisplayedIndex(spreadIndex);
-    } else {
-      setTurn({ from: displayedIndex, to: spreadIndex, dir: spreadIndex > displayedIndex ? 1 : -1 });
-    }
-  }
-
-  const finishTurn = useCallback(() => {
-    if (!turn) return;
-    setDisplayedIndex(turn.to);
-    setTurn(null);
-  }, [turn]);
-
-  if (newsData.length === 0) return null;
-
-  const renderPage = (page: SpreadPageData) => (
-    <SpreadPage
-      page={page}
-      activeArticleId={activeArticleId}
-      edition={edition}
-      handlePlay={handlePlay}
-      handleReactionFn={handleReactionFn}
-    />
-  );
-
-  let baseLeft: SpreadPageData;
-  let baseRight: SpreadPageData;
-  let leafFront: SpreadPageData | null = null;
-  let leafBack: SpreadPageData | null = null;
-
-  if (turn) {
-    const from = getSpreadPages(newsData, turn.from);
-    const to = getSpreadPages(newsData, turn.to);
-    if (turn.dir > 0) {
-      // Right page lifts off and lands on the left; the new right page is underneath.
-      baseLeft = from.left;
-      baseRight = to.right;
-      leafFront = from.right;
-      leafBack = to.left;
-    } else {
-      baseLeft = to.left;
-      baseRight = from.right;
-      leafFront = from.left;
-      leafBack = to.right;
-    }
-  } else {
-    const current = getSpreadPages(newsData, displayedIndex);
-    baseLeft = current.left;
-    baseRight = current.right;
-  }
-
-  return (
-    <div className="relative" style={{ width: "88vw", maxWidth: "1500px" }}>
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0"
-        style={{ boxShadow: "0 22px 56px rgba(0,0,0,0.3), 0 6px 16px rgba(0,0,0,0.16)" }}
-      />
-      <div className="grid grid-cols-2">
-        <div className="flex min-w-0">{renderPage(baseLeft)}</div>
-        <div className="flex min-w-0">{renderPage(baseRight)}</div>
-      </div>
-
-      {/* Center fold where the two pages meet. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-1/2 z-10 w-10 -translate-x-1/2"
-        style={{
-          background: "linear-gradient(90deg, transparent, rgba(0,0,0,0.04) 30%, rgba(0,0,0,0.13) 50%, rgba(0,0,0,0.04) 70%, transparent)",
-        }}
-      />
-
-      {!turn && canNext && (
-        <PageCornerTurn side="right" label={t("newspaper.nextPage")} onTurn={() => onTurn(1)} />
-      )}
-      {!turn && canPrev && (
-        <PageCornerTurn side="left" label={t("newspaper.previousPage")} onTurn={() => onTurn(-1)} />
-      )}
-
-      {turn && leafFront && leafBack && (
-        <PageTurnLeaf
-          key={`${turn.from}-${turn.to}`}
-          dir={turn.dir}
-          front={renderPage(leafFront)}
-          back={renderPage(leafBack)}
-          onComplete={finishTurn}
-        />
-      )}
-    </div>
-  );
-});
-
 function CoverPageComponent({ edition, today, newsData, handleOpen }: {
   edition: ReturnType<typeof getCurrentEdition>;
   today: string;
@@ -1562,7 +1217,7 @@ export default function NewspaperView() {
   const setReaction = useAppStore(s => s.setReaction);
   const removeReaction = useAppStore(s => s.removeReaction);
   const getUserReaction = useAppStore(s => s.getUserReaction);
-  const { language, setLanguage, t, date } = useLanguage();
+  const { language, interfaceLanguage, setLanguage, t, date } = useLanguage();
   const setActiveNav = useAppStore(s => s.setActiveNav);
 
   const currentUser = useUserStore(s => s.currentUser);
@@ -1573,15 +1228,16 @@ export default function NewspaperView() {
   const [zoomComplete, setZoomComplete] = useState(false);
   const initialMount = useRef(true);
   const [isTurning, setIsTurning] = useState(false);
-  const [manualSpreadIndex, setManualSpreadIndex] = useState(0);
+  const [manualPageIndex, setManualPageIndex] = useState(0);
 
   const isClosed = newspaperView === "closed";
   const isOpening = newspaperView === "opening";
   const isOpen = newspaperView === "open";
   const isClosing = newspaperView === "closing";
 
+  // One story per page.
   const newsData = useMemo(() => resolveNewspaperArticles(liveArticles), [liveArticles]);
-  const totalSpreads = Math.ceil(newsData.length / 2);
+  const totalPages = newsData.length;
   // The audio queue is a snapshot, so find the narrated story in the live list by id
   // rather than by queue position (the list can change while audio plays).
   const audioArticleId = audioTrack?.articleId || audioTrack?.id || null;
@@ -1589,26 +1245,26 @@ export default function NewspaperView() {
     ? newsData.findIndex((item) => item.id === audioArticleId)
     : -1;
   const liveAudioIndex = audioArticleIndex >= 0 ? audioArticleIndex : engineCurrentIndex;
-  const spreadIndex = isNewspaperAudioMode
-    ? Math.min(Math.floor(liveAudioIndex / 2), totalSpreads - 1)
-    : Math.min(manualSpreadIndex, totalSpreads - 1);
+  // While narration turns the pages, keep the reader's own page in step with it, so the
+  // paper stays on the same story when narration stops.
+  if (isNewspaperAudioMode && liveAudioIndex >= 0 && liveAudioIndex < totalPages && manualPageIndex !== liveAudioIndex) {
+    setManualPageIndex(liveAudioIndex);
+  }
+  const pageIndex = Math.max(0, Math.min(isNewspaperAudioMode ? liveAudioIndex : manualPageIndex, totalPages - 1));
 
   const username = currentUser?.username || "anonymous";
   const activeArticleId = isNewspaperAudioMode ? newsData[liveAudioIndex]?.id ?? null : null;
-
-  const leftArticleNum = spreadIndex * 2 + 1;
-  const rightArticleNum = Math.min(spreadIndex * 2 + 2, newsData.length);
 
   useEffect(() => {
     void fetchLatestNews();
   }, [fetchLatestNews, language]);
 
   useEffect(() => {
-    if (manualSpreadIndex >= totalSpreads) {
-      const nextIndex = Math.max(0, totalSpreads - 1);
-      queueMicrotask(() => setManualSpreadIndex(nextIndex));
+    if (totalPages > 0 && manualPageIndex >= totalPages) {
+      const nextIndex = totalPages - 1;
+      queueMicrotask(() => setManualPageIndex(nextIndex));
     }
-  }, [manualSpreadIndex, totalSpreads]);
+  }, [manualPageIndex, totalPages]);
 
   useEffect(() => {
     if (newspaperView === "closed") {
@@ -1662,13 +1318,13 @@ export default function NewspaperView() {
       if (dir === 1 && engineCurrentIndex < audioQueueLength - 1) nextNews();
       else if (dir === -1 && engineCurrentIndex > 0) prevNews();
     } else {
-      const next = manualSpreadIndex + dir;
-      if (next >= 0 && next < totalSpreads) {
-        setManualSpreadIndex(next);
+      const next = manualPageIndex + dir;
+      if (next >= 0 && next < totalPages) {
+        setManualPageIndex(next);
       }
     }
-    setTimeout(() => setIsTurning(false), PAGE_TURN_DURATION * 1000);
-  }, [isTurning, newspaperView, isNewspaperAudioMode, engineCurrentIndex, audioQueueLength, nextNews, prevNews, manualSpreadIndex, totalSpreads]);
+    setTimeout(() => setIsTurning(false), BROADSHEET_TURN_SECONDS * 1000);
+  }, [isTurning, newspaperView, isNewspaperAudioMode, engineCurrentIndex, audioQueueLength, nextNews, prevNews, manualPageIndex, totalPages]);
 
   const today = date(new Date(), { weekday: "long", year: "numeric", month: "long", day: "numeric" });
 
@@ -1710,8 +1366,8 @@ export default function NewspaperView() {
     return () => window.removeEventListener("keydown", handler);
   }, [newspaperView, turnPage, engineState, pauseNews, resumeNews, isNewspaperAudioMode]);
 
-  const canPrev = isNewspaperAudioMode ? engineCurrentIndex > 0 : manualSpreadIndex > 0;
-  const canNext = isNewspaperAudioMode ? engineCurrentIndex < audioQueueLength - 1 : manualSpreadIndex < totalSpreads - 1;
+  const canPrev = isNewspaperAudioMode ? engineCurrentIndex > 0 : manualPageIndex > 0;
+  const canNext = isNewspaperAudioMode ? engineCurrentIndex < audioQueueLength - 1 : manualPageIndex < totalPages - 1;
   const languageLabel = language === "ta" ? t("language.switchToEnglish") : t("language.switchToTamil");
 
   const toggleNewspaperLanguage = useCallback(() => {
@@ -1924,82 +1580,113 @@ export default function NewspaperView() {
       )}
 
       {isOpen && (
-        <div className="z-20 flex-1 flex flex-col items-center justify-center px-6 pb-24">
-          <motion.div
-            initial={{ scale: 0.95, opacity: 0, y: 12 }}
-            animate={{ scale: 1, opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-            className="z-20 relative flex flex-col items-center">
-            <NewspaperSpread
-              spreadIndex={spreadIndex}
-              activeArticleId={activeArticleId}
-              edition={edition}
-              handlePlay={handlePlay}
-              handleReactionFn={handleReactionFn}
-              newsData={newsData}
-              canPrev={canPrev && !isTurning}
-              canNext={canNext && !isTurning}
-              onTurn={turnPage}
-            />
-          </motion.div>
-
+        <div className="relative z-20 flex flex-1 items-center justify-center">
           <DeskEnvironment isActive={isOpen} />
 
-          <div className="z-30 flex items-center gap-6 mt-5">
-            <motion.button onClick={() => turnPage(-1)} disabled={!canPrev || isTurning}
-              className="relative flex items-center justify-center rounded-full cursor-pointer disabled:opacity-15 bg-white/80 border border-border"
-              style={{ width: "68px", height: "68px" }}
-              whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}>
-              <motion.div whileHover={{ x: -3 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}>
-                <ChevronLeft size={28} style={{ color: edition.accent }} />
-              </motion.div>
+          {/* One story per page, centred on the desk, with the turn arrows either side of it. */}
+          <div className="relative z-20 flex items-center gap-5 xl:gap-10">
+            <motion.button
+              type="button"
+              onClick={() => turnPage(-1)}
+              disabled={!canPrev || isTurning}
+              className="np-nav-button"
+              aria-label={t("newspaper.previousPage")}
+              title={t("newspaper.previousPage")}
+              initial={{ opacity: 0, x: -18 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.35, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <ChevronLeft size={28} />
             </motion.button>
 
-            <div className="flex flex-col items-center min-w-[140px]">
-              <motion.span key={spreadIndex}
-                initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
-                className="text-sm font-bold tracking-wide" style={{ color: edition.accent }}>
-                {t("newspaper.spread")} {spreadIndex + 1} / {totalSpreads}
-              </motion.span>
-              <span className="text-[8px] font-medium mt-0.5" style={{ color: `${edition.accent}99` }}>
-                {t("newspaper.articles")} {leftArticleNum}–{rightArticleNum}
-              </span>
-              <span className="text-[7px] font-semibold tracking-[1.5px] uppercase mt-1" style={{ color: `${edition.accent}77` }}>
-                {edition.label}
-              </span>
-            </div>
+            <motion.div
+              initial={{ opacity: 0, y: 46, rotateX: 16, scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, rotateX: 0, scale: 1 }}
+              transition={{ duration: 0.8, ease: [0.16, 1, 0.3, 1] }}
+              style={{ transformPerspective: 1800, transformOrigin: "50% 100%" }}
+            >
+              <NewspaperBroadsheet
+                pageIndex={pageIndex}
+                newsData={newsData}
+                activeArticleId={activeArticleId}
+                edition={edition}
+                canNext={canNext && !isTurning}
+                onTurn={turnPage}
+                onListen={handlePlay}
+                onReaction={handleReactionFn}
+              />
+            </motion.div>
 
-            <motion.button onClick={() => turnPage(1)} disabled={!canNext || isTurning}
-              className="relative flex items-center justify-center rounded-full cursor-pointer disabled:opacity-15 bg-white/80 border border-border"
-              style={{ width: "68px", height: "68px" }}
-              whileHover={{ scale: 1.08 }} whileTap={{ scale: 0.92 }}>
-              <motion.div whileHover={{ x: 3 }} transition={{ type: "spring", stiffness: 300, damping: 20 }}>
-                <ChevronRight size={28} style={{ color: edition.accent }} />
-              </motion.div>
+            <motion.button
+              type="button"
+              onClick={() => turnPage(1)}
+              disabled={!canNext || isTurning}
+              className="np-nav-button"
+              aria-label={t("newspaper.nextPage")}
+              title={t("newspaper.nextPage")}
+              initial={{ opacity: 0, x: 18 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.35, duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+            >
+              <ChevronRight size={28} />
             </motion.button>
           </div>
 
-          <motion.button onClick={handleClose}
-            className="fixed top-6 right-6 z-50 w-11 h-11 rounded-full bg-white/80 border border-border flex items-center justify-center cursor-pointer hover:bg-surface-highlight transition-colors shadow-md"
-            whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }}>
-            <X size={18} className="text-foreground-secondary" />
-          </motion.button>
-
-          <div className="z-10 absolute top-5 left-5 flex items-center gap-2">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 text-white text-[10px] font-bold rounded-sm" style={{ background: edition.accent }}>
-              {edition.label}
+          <div className="pointer-events-none absolute inset-x-0 top-4 z-40 flex items-start justify-between gap-4 px-5">
+            <div className="pointer-events-auto flex items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-sm px-3 py-1.5 text-[10px] font-bold text-white" style={{ background: edition.accent }}>
+                {interfaceLanguage === "ta" ? edition.labelTa : edition.label}
+              </div>
+              <button
+                type="button"
+                onClick={toggleNewspaperLanguage}
+                className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-white/85 px-3 py-1.5 text-[10px] font-bold text-foreground-secondary shadow-sm transition-colors hover:text-foreground"
+                aria-label={languageLabel}
+                title={languageLabel}
+              >
+                <Languages size={14} />
+                {language === "ta" ? t("language.tamil") : t("language.english")}
+              </button>
             </div>
-            <button
+
+            <div className="flex min-w-0 flex-col items-center gap-1.5">
+              <div className="np-page-counter" aria-live="polite">
+                <span>{t("newspaper.page")}</span>
+                <AnimatePresence mode="popLayout" initial={false}>
+                  <motion.span
+                    key={pageIndex}
+                    className="np-page-counter-number"
+                    initial={{ y: 16, opacity: 0 }}
+                    animate={{ y: 0, opacity: 1 }}
+                    exit={{ y: -16, opacity: 0 }}
+                    transition={{ duration: 0.32, ease: [0.2, 0.8, 0.2, 1] }}
+                  >
+                    {pageIndex + 1}
+                  </motion.span>
+                </AnimatePresence>
+                <span className="opacity-60">/ {totalPages}</span>
+              </div>
+              <motion.span
+                className="max-w-[28rem] truncate text-[10px] font-semibold text-white/55"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: [0, 1, 1, 0] }}
+                transition={{ delay: 1.4, duration: 7, times: [0, 0.1, 0.82, 1] }}
+              >
+                {t("newspaper.turnHint")}
+              </motion.span>
+            </div>
+
+            <motion.button
               type="button"
-              onClick={toggleNewspaperLanguage}
-              className="inline-flex items-center gap-1.5 rounded-sm border border-border bg-white/85 px-3 py-1.5 text-[10px] font-bold text-foreground-secondary shadow-sm transition-colors hover:text-foreground"
-              aria-label={languageLabel}
-              title={languageLabel}
+              onClick={handleClose}
+              className="pointer-events-auto flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border bg-white/80 shadow-md transition-colors hover:bg-surface-highlight"
+              whileHover={{ scale: 1.1 }}
+              whileTap={{ scale: 0.9 }}
+              aria-label={t("common.close")}
+              title={t("common.close")}
             >
-              <Languages size={14} />
-              {language === "ta" ? t("language.tamil") : t("language.english")}
-            </button>
+              <X size={18} className="text-foreground-secondary" />
+            </motion.button>
           </div>
         </div>
       )}

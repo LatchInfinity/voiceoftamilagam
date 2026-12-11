@@ -166,10 +166,11 @@ export default function DeskEnvironment({ isActive }: { isActive: boolean }) {
       transition={{ duration: 0.6, ease: "easeOut" }}
     >
       <DustParticles />
-      <div className="absolute left-[4%] top-[5%]">
+      {/* Bottom corners: the top of the desk holds the newspaper's own controls. */}
+      <div className="absolute bottom-[5%] left-[4%]">
         <SunMoon />
       </div>
-      <div className="absolute right-[4%] top-[5%]">
+      <div className="absolute bottom-[5%] right-[4%]">
         <DeskCalendar />
       </div>
     </motion.div>

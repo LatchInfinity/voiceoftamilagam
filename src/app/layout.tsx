@@ -8,6 +8,7 @@ import NewspaperMiniPlayer from "@/components/newspaper/newspaper-mini-player";
 import { LANGUAGE_COOKIE, coerceLanguage, translate, type LanguageCode } from "@/lib/i18n";
 import "./globals.css";
 import "./kural-motion.css";
+import "./newspaper-broadsheet.css";
 
 async function getRequestLanguage(): Promise<LanguageCode> {
   const cookieStore = await cookies();
@@ -48,6 +49,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
           href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=Noto+Sans+Tamil:wght@300;400;500;600;700;800;900&display=swap"
+          rel="stylesheet"
+        />
+        {/* Newspaper type (newspaper-broadsheet.css): condensed Tamil serif and an English display serif.
+            A separate request, so a failure here cannot take the interface fonts with it. */}
+        <link
+          href="https://fonts.googleapis.com/css2?family=Noto+Serif+Tamil:wdth,wght@62.5..100,400..900&family=Playfair+Display:wght@700;900&display=swap"
           rel="stylesheet"
         />
         <script
