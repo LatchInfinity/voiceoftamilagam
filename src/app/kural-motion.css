@@ -1204,37 +1204,16 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
   to { transform: scale(1.1) translate(-2%, -1.5%); }
 }
 
-/* ---------- Narration being prepared: "Kural studio" card over the mini player ---------- */
+/* ---------- Narration being prepared: the mini player grows into the "Kural studio" ---------- */
 
-.kl-prep-dock {
-  position: absolute;
-  inset-inline: 0;
-  bottom: calc(100% + 0.5rem);
-  pointer-events: none;
-}
-
+/* The top part of the expanded mini player (newspaper-mini-player.tsx opens and closes it). */
 .kl-prep {
-  --kl-prep-bg: #211b16;
   /* A light tint of the theme accent: amber on the orange theme, pale mint on the teal one. */
   --kl-prep-glow: color-mix(in oklab, var(--color-accent-soft) 55%, #fff1d2);
   position: relative;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: 1.1rem;
-  background:
-    radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--color-accent) 26%, transparent), transparent 60%),
-    var(--kl-prep-bg);
-  padding: 0.7rem 0.8rem 0.75rem;
+  background: radial-gradient(120% 100% at 0% 0%, color-mix(in oklab, var(--color-accent) 24%, transparent), transparent 62%);
+  padding: 0.8rem 0.9rem 0.85rem;
   color: white;
-  box-shadow: 0 14px 34px rgba(30, 20, 12, 0.32);
-  /* Waits 1.5 s: a cached story is ready in about 0.5-1.2 s on Vercel (reply, audio check, canplay),
-     so only a real first-time recording (several seconds) shows the card. */
-  animation: kl-prep-in 340ms cubic-bezier(0.2, 0.7, 0.2, 1) 1500ms both;
-}
-
-@keyframes kl-prep-in {
-  from { opacity: 0; transform: translateY(10px) scale(0.97); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .kl-prep-head {
@@ -1280,7 +1259,7 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
 
 @keyframes kl-prep-ring {
   0% { opacity: 0.75; transform: scale(1); }
-  100% { opacity: 0; transform: scale(1.85); }
+  100% { opacity: 0; transform: scale(1.6); }
 }
 
 .kl-prep-copy {
@@ -1374,10 +1353,22 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
 .kl-prep-lines span:nth-child(2) { width: 82%; }
 .kl-prep-lines span:nth-child(3) { width: 58%; }
 
+/* The lines give way exactly where the waveform appears, so the two never overlap (the player's
+   background is translucent, so the waveform cannot simply be painted over the lines). */
+.kl-prep-lines {
+  animation: kl-prep-lines-sweep 2.4s ease-in-out infinite;
+}
+
+@keyframes kl-prep-lines-sweep {
+  0% { clip-path: inset(0 0 0 0); opacity: 1; }
+  72% { clip-path: inset(0 0 0 100%); opacity: 1; }
+  90% { clip-path: inset(0 0 0 100%); opacity: 0; }
+  100% { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+
 .kl-prep-voice {
   position: absolute;
   inset: 0;
-  background: var(--kl-prep-bg);
   clip-path: inset(0 100% 0 0);
   animation: kl-voice-sweep 2.4s ease-in-out infinite;
 }
@@ -1432,10 +1423,11 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
   line-height: 1.4;
 }
 
-/* Eases towards the end but never claims to be done: the card leaves when the audio is ready. */
+/* Eases towards the end but never claims to be done: the studio closes when the audio is ready.
+   It sits on the seam between the studio and the player's controls. */
 .kl-prep-progress {
   position: absolute;
-  inset-inline: 0.8rem;
+  inset-inline: 0.9rem;
   bottom: 0;
   height: 2px;
   overflow: hidden;
@@ -1510,6 +1502,10 @@ html[data-kl-motion] [data-kl-reveal]:not([data-kl-in]) {
 
   .kl-prep-voice {
     clip-path: inset(0 0 0 0);
+  }
+
+  .kl-prep-lines {
+    opacity: 0;
   }
 
   .kl-prep-progress span {

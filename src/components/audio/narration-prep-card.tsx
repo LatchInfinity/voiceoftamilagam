@@ -4,13 +4,14 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { useLanguage } from "@/components/language-provider";
 
 /**
- * "Kural studio" card, shown above the mini player while a story's narration is prepared.
+ * "Kural studio": the top part of the mini player, which grows upwards into it while a story's
+ * narration is prepared (newspaper-mini-player.tsx opens and closes it).
  *
  * The first listen of a story is recorded by the server (a few seconds); later listens come from
- * the cache and are ready before this card fades in (its entrance waits 1.5 s in CSS), so it only
- * appears when there is a real wait. It reuses the opening screen's "news becomes voice" motif:
- * a playhead sweeps the story's printed lines and turns them into a waveform, while the steps say
- * what is happening. The parent mounts a fresh card for each story, so the steps restart.
+ * the cache and are ready before the player opens it (after 1.5 s), so it only appears when there
+ * is a real wait. It reuses the opening screen's "news becomes voice" motif: a playhead sweeps the
+ * story's printed lines and turns them into a waveform, while the steps say what is happening. The
+ * player mounts a fresh studio for each story, so the steps restart.
  */
 
 const STEPS = [
